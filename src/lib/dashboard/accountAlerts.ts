@@ -4,6 +4,8 @@ import { resolveAccountTpb } from "@/lib/calc/accountTpb";
 import { accountNumberFromName, buildGot, reagentBillMonths, recentFromPeriod, type ActualForGot } from "./accountGiven";
 import { computeEntitlement, type NetSummary } from "./entitlement";
 import { loadAlertThresholds } from "./alertSettings";
+import { accountKpi, dominantValue, loadKpiContext } from "./segmentKpiContext";
+import type { KpiVerdict } from "./segmentKpi";
 
 /** One significantly over-quota product, as the Alerts view lists it. */
 export type AlertItem = {
@@ -23,9 +25,11 @@ export type AccountAlert = {
   warningCount: number;
   cost: number;
   items: AlertItem[];
-  /** Account-level verdict: Bonus given vs the whole entitlement, and stand-alone FOC. */
+  /** Bonus given vs Quota Bonus (information only since the segment KPI) and stand-alone FOC. */
   net: NetSummary;
-  /** The alert: over quota on the net rule, or stand-alone FOC past its threshold. */
+  /** Account verdict: give-away cost / revenue against the segment target. */
+  kpi: KpiVerdict;
+  /** The alert: Act on the segment KPI (past the minimum cost), or stand-alone FOC past its threshold. */
   flagged: boolean;
 };
 
@@ -36,7 +40,8 @@ export type AccountAlert = {
  * never disagree. Keyed by the FocActual ship-to name.
  */
 export async function computeAccountAlerts(
-  actuals: (ActualForGot & { accountName: string })[],
+  actuals: (ActualForGot & { accountName: string; revenue?: number; team?: string | null })[],
+  period: { year: number | null; product: string },
 ): Promise<Map<string, AccountAlert>> {
   const [{ assays, items, tpbInput: nationalTpb }, additionalItems, alert, own, accounts] = await Promise.all([
     loadEngineData(),
@@ -46,6 +51,7 @@ export async function computeAccountAlerts(
     prisma.account.findMany({ select: { id: true, accountNumber: true } }),
   ]);
   const additionalMats = new Set(additionalItems.map((i) => i.materialNo));
+  const kpiCtx = await loadKpiContext(period.year, period.product, assays, items);
   const idByNumber = new Map(accounts.map((a) => [a.accountNumber, a.id]));
 
   // Stand-alone FOC is judged over the latest 12 months in the data; the quota stays cumulative.
@@ -53,7 +59,7 @@ export async function computeAccountAlerts(
   for (const r of actuals) if (r.year !== undefined && r.month !== undefined) latestIdx = Math.max(latestIdx, r.year * 12 + r.month);
   const recentFrom = latestIdx >= 0 ? recentFromPeriod({ year: Math.floor((latestIdx - 1) / 12), month: ((latestIdx - 1) % 12) + 1 }) : undefined;
 
-  const byName = new Map<string, ActualForGot[]>();
+  const byName = new Map<string, (typeof actuals)[number][]>();
   for (const r of actuals) {
     const list = byName.get(r.accountName) ?? [];
     list.push(r);
@@ -71,9 +77,10 @@ export async function computeAccountAlerts(
       .filter((r) => r.significant)
       .map((r) => ({ materialNo: r.materialNo, productName: r.productName, expected: r.expected, free: r.free, over: r.over, excessValue: r.excessValue, ratio: r.ratio }))
       .sort((a, b) => b.excessValue - a.excessValue);
+    const kpi = accountKpi(kpiCtx, { rows, entitlement: computed, team: dominantValue(rows.map((r) => r.team)), accountNumber: no });
     out.set(name, {
       count: totals.significantCount, warningCount: totals.warningCount, cost: totals.significantCost, items: alertItems,
-      net: computed.net, flagged: computed.net.over || computed.net.focFlagged,
+      net: computed.net, kpi, flagged: kpi.flagged || computed.net.focFlagged,
     });
   }
   return out;

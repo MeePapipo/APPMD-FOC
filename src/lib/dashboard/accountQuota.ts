@@ -1,8 +1,10 @@
 import type { NetSummary } from "./entitlement";
+import { KPI_STATUS_LABEL, type KpiStatus, type KpiVerdict } from "./segmentKpi";
 
-/** The bits of an Accounts-list row the Quota and FOC-only columns read. */
+/** The bits of an Accounts-list row the KPI and FOC-only columns read. */
 export type QuotaRowLike = {
   net: NetSummary | null;
+  kpi: KpiVerdict | null;
   flagged: boolean;
   overCount: number;
   warnCount?: number;
@@ -24,33 +26,37 @@ export const formatOverPct = (pct: number | null): string =>
   pct === null ? "no entitlement" : `${pct > 0 ? "+" : ""}${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`;
 
 /** Items over quota, split by how far: red = more than +1 per reagent bill, yellow = within it. */
-function itemsLine(red: number, yellow: number): string | null {
+export function itemsLine(red: number, yellow: number): string | null {
   if (red + yellow === 0) return null;
   const parts = [red > 0 && `${red} red`, yellow > 0 && `${yellow} yellow`].filter(Boolean);
   return `Items over quota: ${parts.join(" · ")}`;
 }
 
-/** What the Quota column shows: null when the account has no entitlement verdict at all. */
-export function quotaSummary(r: QuotaRowLike): { over: boolean; line: string; pct: string; items: string | null } | null {
-  if (!r.net) return null;
-  const { net } = r;
-  return {
-    over: net.over,
-    line: `Actual Bonus ${compactThb(net.bonusValue)} vs Quota Bonus ${compactThb(net.entitledValue)}`,
-    pct: formatOverPct(net.overPct),
-    items: itemsLine(r.overCount, r.warnCount ?? 0),
-  };
+const pct1 = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
+
+/** What the KPI column shows: null when the account has no verdict at all (alerts not computed). */
+export function kpiSummary(k: KpiVerdict | null): { status: KpiStatus; label: string; line: string | null; split: string | null } | null {
+  if (!k) return null;
+  const line =
+    k.status === "none" ? null : k.costPct === null || k.targetPct === null ? null : `${pct1(k.costPct)} vs ${pct1(k.targetPct)} target`;
+  // Crumbs under 1,000 THB are left out of the split line.
+  const parts = [k.aboveFormula >= 1000 && `Above formula ${compactThb(k.aboveFormula)}`, k.lowVolume >= 1000 && `Low volume ${compactThb(k.lowVolume)}`].filter(Boolean);
+  return { status: k.status, label: KPI_STATUS_LABEL[k.status], line, split: k.status === "watch" || k.status === "act" ? parts.join(" · ") || null : null };
 }
 
+/** Badge tone per status. */
+export const KPI_TONE: Record<KpiStatus, "positive" | "warning" | "negative" | "neutral"> = {
+  on: "positive", watch: "warning", act: "negative", none: "neutral", excluded: "neutral",
+};
+
 /**
- * Sort key of the Quota column (descending = the default list order): flagged
- * accounts first by net excess value, then the rest by excess, and accounts
- * without a verdict last. Ties fall back to total cost in the table's sort.
+ * Sort key of the KPI column (descending = the default list order): flagged accounts first, then by how
+ * far above target (given / target cost), and accounts without a verdict last.
  */
-export function quotaSortValue(r: Pick<QuotaRowLike, "net" | "flagged" | "annual">): number {
+export function quotaSortValue(r: Pick<QuotaRowLike, "kpi" | "flagged" | "annual">): number {
   if (r.annual) return annualSortValue(r.annual);
-  if (!r.net) return -1e15;
-  return (r.flagged ? 1e12 : 0) + r.net.excessValue;
+  if (!r.kpi || r.kpi.ratio === null) return -1e15;
+  return (r.kpi.flagged ? 1e12 : 0) + r.kpi.ratio * 1e6 + r.kpi.aboveFormula / 1e6;
 }
 
 type AnnualCounts = { itemsWithQuota: number; itemsOver: number; excessUnits: number };

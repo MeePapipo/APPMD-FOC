@@ -1,14 +1,19 @@
 import type { AccountAlert, AlertItem } from "./accountAlerts";
 import type { AnnualItem, AnnualSummary } from "./annualQuota";
 
-export type OverQuotaAccount = {
+/** An account rated Act on the segment KPI, as the Alerts view lists it. */
+export type ActAccount = {
   accountName: string;
   team: string | null;
-  entitledValue: number;
-  bonusValue: number;
-  excessValue: number;
-  overPct: number | null;
-  /** Up to three items driving the excess, biggest first (information). */
+  revenue: number;
+  givenCost: number;
+  costPct: number | null;
+  targetPct: number | null;
+  aboveFormula: number;
+  lowVolume: number;
+  /** Past the minimum annual give-away cost in Settings. */
+  flagged: boolean;
+  /** Up to three items over quota driving the cost, biggest first (information). */
   topItems: AlertItem[];
 };
 
@@ -16,23 +21,27 @@ export type StandaloneFocAccount = { accountName: string; team: string | null; c
 
 type Scored = { accountName: string };
 
-/** Accounts over quota on the net rule, biggest excess first. */
-export function overQuotaAccounts(rows: Scored[], alerts: Map<string, AccountAlert>, teamOf: (name: string) => string | null): OverQuotaAccount[] {
-  const out: OverQuotaAccount[] = [];
+/** Accounts rated Act (more than the warning multiple of their segment target), biggest Above formula first. */
+export function actAccounts(rows: Scored[], alerts: Map<string, AccountAlert>, teamOf: (name: string) => string | null): ActAccount[] {
+  const out: ActAccount[] = [];
   for (const r of rows) {
     const a = alerts.get(r.accountName);
-    if (!a?.net.over) continue;
+    if (a?.kpi.status !== "act") continue;
+    const k = a.kpi;
     out.push({
       accountName: r.accountName,
       team: teamOf(r.accountName),
-      entitledValue: a.net.entitledValue,
-      bonusValue: a.net.bonusValue,
-      excessValue: a.net.excessValue,
-      overPct: a.net.overPct,
+      revenue: k.revenue,
+      givenCost: k.givenCost,
+      costPct: k.costPct,
+      targetPct: k.targetPct,
+      aboveFormula: k.aboveFormula,
+      lowVolume: k.lowVolume,
+      flagged: k.flagged,
       topItems: [...a.items].sort((x, y) => y.excessValue - x.excessValue).slice(0, 3),
     });
   }
-  return out.sort((a, b) => b.excessValue - a.excessValue || a.accountName.localeCompare(b.accountName));
+  return out.sort((a, b) => Number(b.flagged) - Number(a.flagged) || b.aboveFormula - a.aboveFormula || b.lowVolume - a.lowVolume || a.accountName.localeCompare(b.accountName));
 }
 
 /** Accounts whose stand-alone FOC is past its threshold, biggest cost first. */

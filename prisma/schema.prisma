@@ -192,7 +192,33 @@ model AlertSettings {
   // the formula; an account is flagged when its FOC cost over the latest 12
   // months reaches this many THB.
   focStandaloneMin Float @default(100000)
+  // Account verdict = segment KPI (2026-11-25): give-away cost / reagent revenue against the
+  // SegmentTarget of each segment. Watch up to `warnMultiple` x target, Act above it; an Act account
+  // is flagged only when its give-away cost, annualised, reaches `actMinCostYr` THB.
+  // netOverPct / netMinExcess above are no longer used for the verdict (kept for the drill-down's info line).
+  warnMultiple        Float    @default(1.5)
+  actMinCostYr        Float    @default(200000)
+  // Account numbers (no leading zeros) with no segment target, e.g. tenders like MoH Cambodia.
+  kpiExcludedAccounts String[] @default([])
   updatedAt    DateTime @updatedAt
+}
+
+/// Give-away KPI per segment (deck slide 13): FOC + Bonus cost as % of the segment's main-reagent
+/// revenue. A segment is an assay group on a system, optionally for one Team (Thai Red Cross MPX)
+/// and a band of annual revenue (the HPV tiers). The first active row in `sort` order that matches wins.
+model SegmentTarget {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  label     String
+  group     String // MPX | Virology | HPV | HPV 4800 | Onco 4800
+  system    String // 6800 | 5800 | 4800 | any (6800 covers 8800)
+  team      String? // FocActual.team this row is limited to (null = any team)
+  minRevYr  Float? // annual revenue of the segment, inclusive
+  maxRevYr  Float? // exclusive
+  targetPct Float? // null = case by case (no target; the formula itself is the yardstick)
+  sort      Int      @default(0)
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
 }
 
 /// One physical analyser. Keyed by serial + system class because a serial can

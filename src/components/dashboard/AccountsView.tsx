@@ -177,7 +177,7 @@ export function AccountsView({
                         {costDelta(r)}
                         <RatioBadge ratio={r.ratio} />
                       </div>
-                      {(r.net || r.annual) && (
+                      {(r.kpi || r.annual) && (
                         <div className="mt-1.5 flex flex-wrap items-start gap-x-4 gap-y-1">
                           <QuotaCell row={r} align="left" />
                           {r.net && r.net.focStandaloneCost > 0 && (

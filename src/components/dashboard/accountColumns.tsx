@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { NetSummary } from "@/lib/dashboard/entitlement";
-import { annualQuotaLine, quotaSortValue, quotaSummary } from "@/lib/dashboard/accountQuota";
+import type { KpiVerdict } from "@/lib/dashboard/segmentKpi";
+import { KPI_TONE, annualQuotaLine, itemsLine, kpiSummary, quotaSortValue } from "@/lib/dashboard/accountQuota";
 import { DeltaChip } from "./DeltaChip";
 import { RatioBadge } from "./RatioBadge";
 
@@ -22,8 +23,9 @@ export type AccountRow = {
   warnCount?: number; // items over quota but within +1 per bill (yellow)
   overCount: number; // items over quota beyond the alert thresholds (cumulative, information only)
   overCost: number; // their excess value
-  net: NetSummary | null; // account-level verdict (Bonus given vs the whole entitlement), null = none
-  flagged: boolean; // net over quota, or stand-alone FOC past its threshold (annual Products: an item over its yearly quota)
+  net: NetSummary | null; // Bonus vs Quota Bonus (information) and stand-alone FOC, null = none
+  kpi: KpiVerdict | null; // account verdict: cost/revenue vs the segment target, null = none
+  flagged: boolean; // Act on the KPI past the minimum cost, or stand-alone FOC past its threshold (annual Products: an item over its yearly quota)
   annual: { itemsWithQuota: number; itemsOver: number; excessUnits: number } | null; // annual-quota Products only
   monthlyCost: number[]; // FOC + Bonus cost, Jan..Dec of the selected year
   /** The same months of the previous year, for the change chips; absent when there is nothing to compare with. */
@@ -87,7 +89,7 @@ export function Sparkline({ values, year }: { values: number[]; year: number }) 
   );
 }
 
-/** Account-level Quota status: Over Quota / Within, the Bonus-vs-Quota line, the % and the item-level count (information). */
+/** Account verdict: annual-quota Products show items over the yearly quota; formula Products the segment KPI (status, cost/revenue vs target, the split). */
 export function QuotaCell({ row, align = "right" }: { row: AccountRow; align?: "left" | "right" }) {
   if (row.annual) {
     const line = annualQuotaLine(row.annual);
@@ -100,15 +102,28 @@ export function QuotaCell({ row, align = "right" }: { row: AccountRow; align?: "
       </span>
     );
   }
-  const q = quotaSummary(row);
+  const q = kpiSummary(row.kpi);
   if (!q) return <span className="text-xs text-muted">—</span>;
   const cls = align === "right" ? "items-end text-right" : "items-start text-left";
+  const items = itemsLine(row.overCount, row.warnCount ?? 0);
+  const k = row.kpi!;
+  const title =
+    q.status === "none"
+      ? "No main-reagent revenue in the period, so no cost/revenue verdict."
+      : q.status === "excluded"
+        ? "This account has no segment target (Admin › Settings › excluded accounts)."
+        : `Give-away ${money(k.givenCost)} THB on ${money(k.revenue)} THB main-reagent revenue. Segment target ${money(k.targetCost)} THB, formula allowance ${money(k.allowanceCost)} THB. ` +
+          "Above target splits into Low volume (the formula itself is above the target: small batches) and Above formula (given beyond the formula: cut or document)." +
+          (items ? ` ${items}.` : "");
   return (
-    <span className={cn("inline-flex flex-col gap-0.5", cls)} title={`Account verdict: Actual Bonus ${money(row.net!.bonusValue)} THB vs Quota Bonus ${money(row.net!.entitledValue)} THB (selected year; every loaded month when Year is All years). Over Quota only when the excess is both above the % and above the THB amount set in Settings.`}>
-      {q.over ? <Badge tone="negative">Over Quota</Badge> : <span className="text-xs text-muted">Within</span>}
-      <span className="text-[11px] tabular-nums text-muted">
-        {q.line} · <span className={cn(q.over && "font-semibold text-negative")}>{q.pct}</span>
-      </span>
+    <span className={cn("inline-flex flex-col gap-0.5", cls)} title={title}>
+      {q.status === "none" || q.status === "excluded" ? <span className="text-xs text-muted">{q.label}</span> : <Badge tone={KPI_TONE[q.status]}>{q.label}</Badge>}
+      {q.line && (
+        <span className="text-[11px] tabular-nums text-muted">
+          <span className={cn(q.status === "act" && "font-semibold text-negative")}>{q.line}</span>
+        </span>
+      )}
+      {q.split && <span className="text-[11px] tabular-nums text-muted">{q.split}</span>}
     </span>
   );
 }
@@ -143,7 +158,7 @@ export const ACCOUNT_COLUMNS: AccountColumn[] = [
   { key: "revenue", label: "Revenue", align: "right", sortValue: (r) => r.revenue, hint: "Small arrow: change against the same months of the previous year (hover for that figure)", cell: (r) => <WithDelta value={<span className="tabular-nums">{money(r.revenue)}</span>} delta={revenueDelta(r)} /> },
   { key: "totalCost", label: "FOC+Bonus cost", align: "right", sortValue: (r) => r.totalCost, hint: "Small arrow: change against the same months of the previous year; red = more cost, green = less", cell: (r) => <WithDelta value={<span className="tabular-nums">{money(r.totalCost)}</span>} delta={costDelta(r)} /> },
   { key: "ratio", label: "Cost/revenue", align: "right", sortValue: (r) => r.ratio, hint: "Small arrow: move in percentage points against the same months of the previous year", cell: (r) => <WithDelta value={<RatioBadge ratio={r.ratio} />} delta={ratioDelta(r)} /> },
-  { key: "quota", label: "Quota", align: "right", sortValue: quotaSortValue, hint: "Annual-quota Products: items given more than their yearly quota. Otherwise the whole account: Actual Bonus (what reps gave, at master prices) vs Quota Bonus (what the formula earns from the reagents sold); the percentage is how far Actual Bonus is above (+) or below (−) Quota Bonus. Over Quota only past the % and THB set in Settings. Item-level detail is in the account drawer.", cell: (r) => <QuotaCell row={r} /> },
+  { key: "quota", label: "KPI", align: "right", sortValue: quotaSortValue, hint: "Give-away cost (FOC + Bonus) as % of main-reagent revenue, against the segment target (Admin › Settings). On target / Watch (up to 1.5× target) / Act. The part above target splits into Low volume (the formula itself gives more than the target: small batches) and Above formula (given beyond the formula). Item-level detail is in the account drawer.", cell: (r) => <QuotaCell row={r} /> },
   { key: "focOnly", label: "FOC only", align: "right", sortValue: (r) => r.net?.focStandaloneCost ?? 0, hint: "Stand-alone FOC cost (THB): given with no reagent sold alongside it, carries VAT. Includes main reagent given free (e.g. compensation for a breakdown)", cell: (r) => <FocOnlyCell row={r} /> },
   { key: "trend", label: "Monthly cost", hint: "FOC+Bonus cost, Jan to Dec of the selected year", cell: (r, { year }) => <Sparkline values={r.monthlyCost} year={year} /> },
 ];
@@ -160,5 +175,10 @@ export function compareValues(a: number | string, b: number | string): number {
   return a === b ? 0 : a < b ? -1 : 1;
 }
 
-/** The columns for a Product: stand-alone FOC relies on the formula's net figures, so annual-quota Products drop it. */
-export const columnsFor = (annual: boolean): AccountColumn[] => (annual ? ACCOUNT_COLUMNS.filter((c) => c.key !== "focOnly") : ACCOUNT_COLUMNS);
+/** The columns for a Product: annual-quota Products have no KPI (their column is the yearly Quota) and no stand-alone FOC. */
+export const columnsFor = (annual: boolean): AccountColumn[] =>
+  annual
+    ? ACCOUNT_COLUMNS.filter((c) => c.key !== "focOnly").map((c) =>
+        c.key === "quota" ? { ...c, label: "Quota", hint: "Items given more than their yearly quota set in Tableau. Item-level detail is in the account drawer." } : c,
+      )
+    : ACCOUNT_COLUMNS;

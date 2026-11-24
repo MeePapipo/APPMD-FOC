@@ -1,6 +1,8 @@
 import { requireApiAdmin } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 import { settingsPatchSchema } from "@/lib/admin/settings";
+import { DEFAULT_SEGMENT_TARGETS } from "@/lib/dashboard/segmentKpi";
+import { loadSegmentTargets } from "@/lib/dashboard/segmentKpiContext";
 
 export async function PATCH(request: Request) {
   const guard = await requireApiAdmin();
@@ -10,7 +12,7 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return Response.json({ error: "Invalid request", details: parsed.error.issues }, { status: 400 });
   }
-  const { alert, tpb, focImport } = parsed.data;
+  const { alert, tpb, focImport, segmentTargets } = parsed.data;
   const actor = guard.email ?? "unknown";
   const audit: { entity: string; before: unknown; after: unknown }[] = [];
 
@@ -43,24 +45,47 @@ export async function PATCH(request: Request) {
     audit.push({ entity: "FocImportSettings", before, after });
   }
 
+  if (segmentTargets && segmentTargets.length > 0) {
+    // Only the target, the revenue band and active are editable; the row itself (group, system, team) is fixed.
+    // A database without the seeded rows gets them created from the defaults first.
+    const known = new Map(DEFAULT_SEGMENT_TARGETS.map((t) => [t.key, t]));
+    const existing = new Map((await prisma.segmentTarget.findMany()).map((t) => [t.key, t]));
+    for (const edit of segmentTargets) {
+      const before = existing.get(edit.key) ?? null;
+      const base = before ?? known.get(edit.key);
+      if (!base) return Response.json({ error: `Unknown segment ${edit.key}` }, { status: 400 });
+      const { key, ...fields } = edit;
+      const same = before && before.targetPct === fields.targetPct && before.minRevYr === fields.minRevYr && before.maxRevYr === fields.maxRevYr && before.active === fields.active;
+      if (same) continue;
+      const after = await prisma.segmentTarget.upsert({
+        where: { key },
+        create: { key, label: base.label, group: base.group, system: base.system, team: base.team, sort: base.sort, ...fields },
+        update: fields,
+      });
+      audit.push({ entity: `SegmentTarget:${key}`, before, after });
+    }
+  }
+
   await prisma.auditLog.createMany({
     data: audit.map((a) => ({
       userEmail: actor,
       action: "update",
-      entity: a.entity,
-      entityId: "singleton",
+      entity: a.entity.startsWith("SegmentTarget:") ? "SegmentTarget" : a.entity,
+      entityId: a.entity.startsWith("SegmentTarget:") ? a.entity.slice("SegmentTarget:".length) : "singleton",
       before: a.before ? JSON.parse(JSON.stringify(a.before)) : undefined,
       after: JSON.parse(JSON.stringify(a.after)),
     })),
   });
 
-  const [alertNow, tpbNow, importNow] = await Promise.all([
+  const [alertNow, tpbNow, importNow, targetsNow] = await Promise.all([
     prisma.alertSettings.findUnique({ where: { id: "singleton" } }),
     prisma.tpbSettings.findUnique({ where: { id: "singleton" } }),
     prisma.focImportSettings.findUnique({ where: { id: "singleton" } }),
+    loadSegmentTargets(),
   ]);
   return Response.json({
-    alert: alertNow ? { overPct6800: alertNow.overPct6800, overPct5800: alertNow.overPct5800, minOverUnits: alertNow.minOverUnits, netOverPct: alertNow.netOverPct, netMinExcess: alertNow.netMinExcess, focStandaloneMin: alertNow.focStandaloneMin } : null,
+    alert: alertNow ? { overPct6800: alertNow.overPct6800, overPct5800: alertNow.overPct5800, minOverUnits: alertNow.minOverUnits, netOverPct: alertNow.netOverPct, netMinExcess: alertNow.netMinExcess, focStandaloneMin: alertNow.focStandaloneMin, warnMultiple: alertNow.warnMultiple, actMinCostYr: alertNow.actMinCostYr, kpiExcludedAccounts: alertNow.kpiExcludedAccounts } : null,
+    segmentTargets: targetsNow,
     focImport: importNow ? { allowedProductLines: importNow.allowedProductLines, formulaProducts: importNow.formulaProducts } : null,
     tpb: tpbNow ? { accountFloorRatio: tpbNow.accountFloorRatio, accountMinRuns: tpbNow.accountMinRuns, accountWindowMonths: tpbNow.accountWindowMonths } : null,
   });

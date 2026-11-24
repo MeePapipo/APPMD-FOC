@@ -115,7 +115,7 @@ export function AccountDrawer({
             <div><dt className="text-muted">Revenue</dt><dd className="tabular-nums text-ink">{money(row.revenue)}</dd><dd>{revenueDelta(row, false)}</dd></div>
             <div><dt className="text-muted">FOC+Bonus cost</dt><dd className="tabular-nums text-ink">{money(row.totalCost)}</dd><dd>{costDelta(row, false)}</dd></div>
             <div><dt className="text-muted">Cost/revenue</dt><dd><RatioBadge ratio={row.ratio} /></dd><dd>{ratioDelta(row, false)}</dd></div>
-            <div><dt className="text-muted">Quota</dt><dd><QuotaCell row={row} align="left" /></dd></div>
+            <div><dt className="text-muted">{quotaMode === "annual" ? "Quota" : "KPI"}</dt><dd><QuotaCell row={row} align="left" /></dd></div>
           </dl>
           <p className="mt-2 hidden text-[11px] text-muted md:block">Esc closes · ↑ ↓ or J K for the previous / next account</p>
         </div>

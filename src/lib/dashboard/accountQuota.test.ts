@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { annualQuotaLine, annualSortValue, annualYearSummary, compactThb, formatOverPct, productLabel, quotaSortValue, quotaSummary } from "./accountQuota";
+import { annualQuotaLine, annualSortValue, annualYearSummary, compactThb, formatOverPct, itemsLine, kpiSummary, productLabel, quotaSortValue } from "./accountQuota";
+import { kpiVerdict } from "./segmentKpi";
 
-const net = (o: Partial<import("./entitlement").NetSummary> = {}) => ({
-  entitledValue: 800_000, bonusValue: 1_234_567, excessValue: 434_567, overPct: 54.3, over: true, focStandaloneCost: 0, focFlagged: false, ...o,
-});
+const kpi = (givenCost: number, allowanceCost: number, revenue = 1_000_000) =>
+  kpiVerdict({ segments: [{ key: "hpv_6800_mid", label: "HPV", group: "HPV", system: "6800", revenue, revenueYr: revenue, targetPct: 20 }], givenCost, allowanceCost, warnMultiple: 1.5, minCostYr: 300_000, annualFactor: 1 });
 
 describe("account quota helpers", () => {
   it("compacts THB", () => {
@@ -18,18 +18,25 @@ describe("account quota helpers", () => {
     expect(formatOverPct(-12)).toBe("-12%");
     expect(formatOverPct(null)).toBe("no entitlement");
   });
-  it("summarises only accounts with a verdict", () => {
-    expect(quotaSummary({ net: null, flagged: false, overCount: 0 })).toBeNull();
-    const s = quotaSummary({ net: net(), flagged: true, overCount: 3 })!;
-    expect(s).toEqual({ over: true, line: "Actual Bonus 1.2M vs Quota Bonus 800K", pct: "+54.3%", items: "Items over quota: 3 red" });
-    expect(quotaSummary({ net: net({ over: false }), flagged: false, overCount: 1, warnCount: 4 })!.items).toBe("Items over quota: 1 red · 4 yellow");
+  it("summarises the KPI: status, cost/revenue vs target, the split", () => {
+    expect(kpiSummary(null)).toBeNull();
+    expect(kpiSummary(kpi(860_000, 250_000))).toEqual({ status: "act", label: "Act", line: "86% vs 20% target", split: "Above formula 610K · Low volume 50K" });
+    expect(kpiSummary(kpi(150_000, 100_000))).toMatchObject({ status: "on", split: null });
+    expect(kpiSummary(kpi(100, 0, 0))).toMatchObject({ status: "none", line: null });
   });
-  it("orders flagged first, then excess, then no verdict", () => {
-    const flagged = quotaSortValue({ net: net({ excessValue: 10 }), flagged: true });
-    const big = quotaSortValue({ net: net({ excessValue: 900_000 }), flagged: false });
-    const none = quotaSortValue({ net: null, flagged: false });
-    expect(flagged).toBeGreaterThan(big);
-    expect(big).toBeGreaterThan(none);
+  it("words the item line", () => {
+    expect(itemsLine(3, 0)).toBe("Items over quota: 3 red");
+    expect(itemsLine(1, 4)).toBe("Items over quota: 1 red · 4 yellow");
+    expect(itemsLine(0, 0)).toBeNull();
+  });
+  it("orders flagged first, then how far above target, then no verdict", () => {
+    const flagged = quotaSortValue({ kpi: kpi(400_000, 0), flagged: true });
+    const far = quotaSortValue({ kpi: kpi(90_000, 0, 100_000), flagged: false }); // Act but under the minimum cost
+    const near = quotaSortValue({ kpi: kpi(25_000, 0, 100_000), flagged: false });
+    const none = quotaSortValue({ kpi: null, flagged: false });
+    expect(flagged).toBeGreaterThan(far);
+    expect(far).toBeGreaterThan(near);
+    expect(near).toBeGreaterThan(none);
   });
 });
 
@@ -46,7 +53,7 @@ describe("annual-quota helpers", () => {
     expect(annualQuotaLine({ itemsWithQuota: 14, itemsOver: 2, excessUnits: 9 })).toBe("2 of 14 items over quota");
     expect(annualQuotaLine({ itemsWithQuota: 0, itemsOver: 0, excessUnits: 0 })).toBeNull();
     expect(annualSortValue({ itemsWithQuota: 5, itemsOver: 2, excessUnits: 1 })).toBeGreaterThan(annualSortValue({ itemsWithQuota: 5, itemsOver: 1, excessUnits: 900 }));
-    expect(quotaSortValue({ net: null, flagged: true, annual: { itemsWithQuota: 1, itemsOver: 1, excessUnits: 3 } })).toBe(1e12 + 3);
+    expect(quotaSortValue({ kpi: null, flagged: true, annual: { itemsWithQuota: 1, itemsOver: 1, excessUnits: 3 } })).toBe(1e12 + 3);
   });
   it("title-cases a Product", () => {
     expect(productLabel("MOLECULAR LAB")).toBe("Molecular Lab");

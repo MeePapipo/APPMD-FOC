@@ -48,6 +48,8 @@ export async function GET(request: Request) {
     productsSold: withVolume(accountProductsSold(scopedRows, 10), detail.packByMaterial),
     entitlement: scoped && detail.quotaMode === "formula" ? detail.entitlementForYear(askedYear) : entitlement,
     quotaMode: detail.quotaMode,
+    // Account verdict (segment KPI) for the same period as `entitlement`; null for annual-quota Products.
+    kpi: await detail.kpiFor(scoped ? askedYear : null),
     // Quota and what was given in the shown year, per item with a quota rule (what the matrix compares).
     yearQuota: detail.yearQuotaFor(year),
     years,

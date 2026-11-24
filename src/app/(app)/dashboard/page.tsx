@@ -19,7 +19,7 @@ import { FocActualsImportControl } from "@/components/dashboard/FocActualsImport
 import { monthlyCostByAccount } from "@/lib/dashboard/accountSeries";
 import { AccountsView, type AccountRow } from "@/components/dashboard/AccountsView";
 import { AlertsView } from "@/components/dashboard/AlertsView";
-import { annualOverAccounts, overQuotaAccounts, standaloneFocAccounts } from "@/lib/dashboard/alertLists";
+import { actAccounts, annualOverAccounts, standaloneFocAccounts } from "@/lib/dashboard/alertLists";
 import { DashboardViewTabs } from "@/components/dashboard/DashboardViewTabs";
 import { FocActualsAccountTable } from "@/components/dashboard/FocActualsAccountTable";
 import { DeltaChip } from "@/components/dashboard/DeltaChip";
@@ -158,11 +158,11 @@ function AlertsContent({ accountRows, facts, alerts, annualAlerts, quotaMode }: 
   };
   const teamOf = (name: string) => dominant(name, "team");
   const annual = quotaMode === "annual";
-  const overQuota = annual ? [] : overQuotaAccounts(accountRows, alerts, teamOf);
+  const act = annual ? [] : actAccounts(accountRows, alerts, teamOf);
   const standalone = annual ? [] : standaloneFocAccounts(accountRows, alerts, teamOf);
   const annualOver = annual ? annualOverAccounts(accountRows, annualAlerts, teamOf) : [];
   const byTeam = focTeamBreakdown(facts).map((t) => ({ key: t.team, ...withRatio(t) }));
-  return <AlertsView mode={quotaMode} annualOver={annualOver} overQuota={overQuota} standalone={standalone} byMonth={financeByMonth(facts)} byTeam={byTeam} />;
+  return <AlertsView mode={quotaMode} annualOver={annualOver} act={act} standalone={standalone} byMonth={financeByMonth(facts)} byTeam={byTeam} />;
 }
 
 function OverviewContent({ accountRows, facts, compare, priorFacts, year, product, itemGroups }: { accountRows: Scope["accountRows"]; facts: Scope["facts"]; compare: Scope["compare"]; priorFacts: Scope["priorFacts"]; year: number | null; product: string; itemGroups: string }) {

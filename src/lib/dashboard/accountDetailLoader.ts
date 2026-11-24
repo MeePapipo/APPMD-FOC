@@ -8,6 +8,7 @@ import { loadAlertThresholds } from "./alertSettings";
 import { inItemGroups } from "./itemGroups";
 import { LEGACY_PRODUCT, loadProductSettings, productOf } from "./importSettings";
 import { annualItems } from "./annualQuota";
+import { accountKpi, dominantValue, loadKpiContext } from "./segmentKpiContext";
 
 /** One reagent-consumable item for one calendar year: the quota earned in the year and what was given in it (units). */
 export type YearQuota = { quota: number; free: number; focQty: number; bonusQty: number; significant: boolean; warning?: boolean };
@@ -94,6 +95,15 @@ export async function loadAccountDetail(name: string, itemGroups: string[] | nul
     );
   };
 
+  // The account verdict (segment KPI) for one calendar year, null = every loaded month: the same rows and
+  // entitlement the Accounts list scores, so the list and the drill-down cannot disagree.
+  const kpiFor = async (year: number | null) => {
+    if (annualMode) return null;
+    const ctx = await loadKpiContext(year, product, assays, items);
+    const inYear = defaultRows.filter((r) => year === null || r.year === year);
+    return accountKpi(ctx, { rows: inYear, entitlement: entitlementForYear(year), team: dominantValue(inYear.map((r) => r.team)), accountNumber: accountNo });
+  };
+
   const yearQuotaFor = (year: number): Record<string, YearQuota> => {
     if (annualMode) {
       // The quota is the yearly figure Tableau holds; given = FOC + Bonus in the year.
@@ -126,6 +136,7 @@ export async function loadAccountDetail(name: string, itemGroups: string[] | nul
     quotaMode: (annualMode ? "annual" : "formula") as "annual" | "formula",
     yearQuotaFor,
     entitlementForYear,
+    kpiFor,
     accountNumber: name.match(/\(([^()]+)\)\s*$/)?.[1] ?? null,
     ownTpbUsed: [...(tpbDetail?.values() ?? [])].some((d) => d.source !== "national"),
     team: dominant(allRows.map((r) => r.team)),

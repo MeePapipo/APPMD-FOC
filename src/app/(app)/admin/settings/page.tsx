@@ -3,22 +3,24 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_ALERT } from "@/lib/dashboard/entitlement";
 import { AdminSettingsForm } from "@/components/admin/AdminSettingsForm";
 import { loadProductSettings } from "@/lib/dashboard/importSettings";
+import { DEFAULT_KPI_SETTINGS, loadSegmentTargets } from "@/lib/dashboard/segmentKpiContext";
 import { loadDbSize, STORAGE_LIMIT_MB, STORAGE_WARN_PCT } from "@/lib/admin/dbSize";
 
 export default async function AdminSettingsPage() {
   await requireAdmin();
-  const [alert, tpb, productSettings, dbSize] = await Promise.all([
+  const [alert, tpb, productSettings, dbSize, targets] = await Promise.all([
     prisma.alertSettings.findUnique({ where: { id: "singleton" } }),
     prisma.tpbSettings.findUnique({ where: { id: "singleton" } }),
     loadProductSettings(),
     loadDbSize(),
+    loadSegmentTargets(),
   ]);
 
   return (
     <div>
       <h1 className="mb-1 text-xl font-semibold text-ink">Settings</h1>
       <p className="mb-6 text-sm text-muted">
-        Rules that decide when a give-away counts as over quota and how an account&apos;s own
+        The segment targets that rate each account, the rules that decide when an item counts as over quota, and how an account&apos;s own
         tests-per-run (TPB) is used in place of the national figure. Changes apply to the next
         calculation and the next Dashboard load; saved orders keep the TPB they were calculated with.
       </p>
@@ -29,8 +31,9 @@ export default async function AdminSettingsPage() {
       <AdminSettingsForm
         initial={{
           overPct6800: alert?.overPct6800 ?? DEFAULT_ALERT.overPct6800,
-          netOverPct: alert?.netOverPct ?? DEFAULT_ALERT.netOverPct,
-          netMinExcess: alert?.netMinExcess ?? DEFAULT_ALERT.netMinExcess,
+          warnMultiple: alert?.warnMultiple ?? DEFAULT_KPI_SETTINGS.warnMultiple,
+          actMinCostYr: alert?.actMinCostYr ?? DEFAULT_KPI_SETTINGS.actMinCostYr,
+          kpiExcludedAccounts: (alert?.kpiExcludedAccounts ?? []).join(", "),
           focStandaloneMin: alert?.focStandaloneMin ?? DEFAULT_ALERT.focStandaloneMin,
           overPct5800: alert?.overPct5800 ?? DEFAULT_ALERT.overPct5800,
           minOverUnits: alert?.minOverUnits ?? DEFAULT_ALERT.minOverUnits,
@@ -40,6 +43,7 @@ export default async function AdminSettingsPage() {
           productLines: productSettings.allowed.join(", "),
           formulaProducts: productSettings.formula.join(", "),
         }}
+        targets={targets.map((t) => ({ key: t.key, label: t.label, system: t.system, team: t.team, targetPct: t.targetPct, minRevYr: t.minRevYr, maxRevYr: t.maxRevYr, active: t.active }))}
       />
     </div>
   );

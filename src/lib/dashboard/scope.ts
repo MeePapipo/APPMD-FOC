@@ -30,8 +30,10 @@ export type AccountScopeRow = ReturnType<typeof focAccountRows>[number] & {
   overCost: number;
   /** The same months of the previous year (null when there is nothing to compare with). */
   prev?: { revenue: number; totalCost: number; label: string } | null;
-  /** Account-level verdict from the net rule; null when alerts were not computed. */
+  /** Bonus vs Quota Bonus and stand-alone FOC; null when alerts were not computed. */
   net: AccountAlert["net"] | null;
+  /** Account verdict: the segment KPI; null when alerts were not computed. */
+  kpi: AccountAlert["kpi"] | null;
   /** Annual-quota Products: this year's items with a quota and how many are over it; null for formula Products. */
   annual: AnnualSummary | null;
   flagged: boolean;
@@ -80,7 +82,7 @@ export async function loadDashboardScope(p: DashboardParams, opts: { alerts: boo
   // Formula Products: the net rule over the formula's own Item Groups, whatever the filter says, within the
   // selected year (all loaded months when the Year filter is All years).
   const alerts: Map<string, AccountAlert> =
-    needAlerts && quotaMode === "formula" ? await timed("dashboard: account alerts", () => computeAccountAlerts(allActuals.filter((f) => inItemGroups(f.category, null) && (!year || f.year === Number(year))))) : new Map();
+    needAlerts && quotaMode === "formula" ? await timed("dashboard: account alerts", () => computeAccountAlerts(allActuals.filter((f) => inItemGroups(f.category, null) && (!year || f.year === Number(year))), { year: year ? Number(year) : null, product })) : new Map();
   // Annual-quota Products: items over the yearly quota in the shown year.
   const annualAlerts =
     needAlerts && quotaMode === "annual"
@@ -106,6 +108,7 @@ export async function loadDashboardScope(p: DashboardParams, opts: { alerts: boo
       warnCount: alerts.get(a.accountName)?.warningCount ?? 0,
       overCost: alerts.get(a.accountName)?.cost ?? 0,
       net: alerts.get(a.accountName)?.net ?? null,
+      kpi: alerts.get(a.accountName)?.kpi ?? null,
       annual: quotaMode === "annual" ? (annualAlerts.get(a.accountName) ?? { itemsWithQuota: 0, itemsOver: 0, excessUnits: 0 }) : null,
       flagged: isFlagged(a.accountName),
     }));

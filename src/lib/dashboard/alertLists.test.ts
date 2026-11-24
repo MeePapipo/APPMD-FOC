@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AccountAlert } from "./accountAlerts";
-import { annualOverAccounts, overQuotaAccounts, standaloneFocAccounts } from "./alertLists";
+import { actAccounts, annualOverAccounts, standaloneFocAccounts } from "./alertLists";
+import { kpiVerdict } from "./segmentKpi";
 
 const item = (materialNo: string, excessValue: number) => ({ materialNo, productName: materialNo, expected: 1, free: 2, over: 1, excessValue, ratio: 2 });
+// `over` = Act on the KPI; `excess` = the given cost above a 100 THB target, all of it above the formula.
+const kpi = (act: boolean, excess: number) =>
+  kpiVerdict({ segments: [{ key: "k", label: "k", group: "HPV", system: "6800", revenue: 1000, revenueYr: 1000, targetPct: 10 }], givenCost: act ? 100 + excess : 100, allowanceCost: 0, warnMultiple: 1.5, minCostYr: 0, annualFactor: 1 });
 const alert = (over: boolean, excess: number, focFlagged: boolean, cost: number, items = [item("a", 1)]): AccountAlert => ({
-  count: items.length, warningCount: 0, cost: 0, items, flagged: over || focFlagged,
+  count: items.length, warningCount: 0, cost: 0, items, flagged: over || focFlagged, kpi: kpi(over, excess),
   net: { entitledValue: 100, bonusValue: 100 + excess, excessValue: excess, overPct: excess, over, focStandaloneCost: cost, focFlagged },
 });
 const alerts = new Map<string, AccountAlert>([
@@ -17,9 +21,9 @@ const rows = ["A", "B", "C", "D", "E"].map((accountName) => ({ accountName }));
 const team = () => "TH - North";
 
 describe("alert lists", () => {
-  it("lists over-quota accounts by excess with the top three items", () => {
-    const l = overQuotaAccounts(rows, alerts, team);
-    expect(l.map((r) => r.accountName)).toEqual(["B", "A"]);
+  it("lists Act accounts by Above formula with the top three items", () => {
+    const l = actAccounts(rows, alerts, team);
+    expect(l.map((r) => [r.accountName, r.aboveFormula])).toEqual([["B", 900], ["A", 500]]);
     expect(l[1].topItems.map((i) => i.materialNo)).toEqual(["y", "w", "z"]);
   });
   it("lists flagged stand-alone FOC by cost", () => {

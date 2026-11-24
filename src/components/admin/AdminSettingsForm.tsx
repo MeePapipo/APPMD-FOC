@@ -7,8 +7,9 @@ type Values = {
   overPct6800: number;
   overPct5800: number;
   minOverUnits: number;
-  netOverPct: number;
-  netMinExcess: number;
+  warnMultiple: number;
+  actMinCostYr: number;
+  kpiExcludedAccounts: string; // comma-separated account numbers
   focStandaloneMin: number;
   floorPct: number; // shown as a percentage, stored as a 0-1 ratio
   minRuns: number;
@@ -16,6 +17,22 @@ type Values = {
   productLines: string; // comma-separated Product (Tableau PL3) names to import
   formulaProducts: string; // comma-separated Products whose quota is the formula
 };
+
+/** One segment row as the form edits it; revenue bands are entered in million THB a year. */
+export type TargetRow = {
+  key: string;
+  label: string;
+  system: string;
+  team: string | null;
+  targetPct: number | null;
+  minRevYr: number | null;
+  maxRevYr: number | null;
+  active: boolean;
+};
+type TargetForm = { targetPct: string; minM: string; maxM: string; active: boolean };
+const toM = (n: number | null) => (n === null ? "" : String(n / 1_000_000));
+const fromM = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 1_000_000));
+const SMALL = "w-20 rounded-lg border border-line-strong bg-surface px-2 py-1.5 text-sm tabular-nums focus:border-brand focus:outline-none";
 
 const INPUT = "w-28 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm tabular-nums focus:border-brand focus:outline-none";
 
@@ -31,8 +48,12 @@ function Field({ id, label, hint, value, onChange, step = 1, max }: {
   );
 }
 
-export function AdminSettingsForm({ initial }: { initial: Values }) {
+export function AdminSettingsForm({ initial, targets }: { initial: Values; targets: TargetRow[] }) {
   const [form, setForm] = useState(() => Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, String(v)])) as Record<keyof Values, string>);
+  const [rows, setRows] = useState<Record<string, TargetForm>>(() =>
+    Object.fromEntries(targets.map((t) => [t.key, { targetPct: t.targetPct === null ? "" : String(t.targetPct), minM: toM(t.minRevYr), maxM: toM(t.maxRevYr), active: t.active }])),
+  );
+  const setRow = (key: string, patch: Partial<TargetForm>) => setRows((r) => ({ ...r, [key]: { ...r[key], ...patch } }));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const set = (key: keyof Values) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
@@ -46,7 +67,15 @@ export function AdminSettingsForm({ initial }: { initial: Values }) {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          alert: { overPct6800: Number(form.overPct6800), overPct5800: Number(form.overPct5800), minOverUnits: Number(form.minOverUnits), netOverPct: Number(form.netOverPct), netMinExcess: Number(form.netMinExcess), focStandaloneMin: Number(form.focStandaloneMin) },
+          alert: {
+            overPct6800: Number(form.overPct6800), overPct5800: Number(form.overPct5800), minOverUnits: Number(form.minOverUnits), focStandaloneMin: Number(form.focStandaloneMin),
+            warnMultiple: Number(form.warnMultiple), actMinCostYr: Number(form.actMinCostYr),
+            kpiExcludedAccounts: form.kpiExcludedAccounts.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
+          },
+          segmentTargets: targets.map((t) => {
+            const r = rows[t.key];
+            return { key: t.key, targetPct: r.targetPct.trim() === "" ? null : Number(r.targetPct), minRevYr: fromM(r.minM), maxRevYr: fromM(r.maxM), active: r.active };
+          }),
           tpb: { accountFloorRatio: Number(form.floorPct) / 100, accountMinRuns: Number(form.minRuns), accountWindowMonths: Number(form.windowMonths) },
           focImport: {
             allowedProductLines: form.productLines.split(",").map((x) => x.trim()).filter(Boolean),
@@ -66,18 +95,61 @@ export function AdminSettingsForm({ initial }: { initial: Values }) {
 
   return (
     <form onSubmit={save} className="space-y-8">
-      <section aria-labelledby="net-heading">
-        <h2 id="net-heading" className="mb-1 text-sm font-semibold text-ink">Account over quota</h2>
+      <section aria-labelledby="kpi-heading">
+        <h2 id="kpi-heading" className="mb-1 text-sm font-semibold text-ink">Account KPI: segment targets</h2>
         <p className="mb-4 max-w-2xl text-xs text-muted">
-          The main alert. An account is over quota when the Bonus it was given, valued at master prices, is more than its
-          whole entitlement by the percentage below <em>and</em> by at least the amount below. Items are added up first, so giving
-          more of one item and less of another is not flagged. Optional items (tubes, sample cups, third-party) are left out.
+          The account verdict. Give-away cost (FOC + Bonus, at Tableau cost) as a percentage of main-reagent revenue is compared with the
+          target of the account&apos;s segments, weighted by their revenue. On target at or below it, Watch up to the warning multiple, Act above it.
+          A segment is an assay group on a system; the revenue band (million THB a year) splits HPV into tiers, and the first active row that fits is used.
+          Leave the target empty for &quot;case by case&quot;: that segment is then rated against the formula itself.
         </p>
+        <div className="mb-5 overflow-x-auto">
+          <table className="min-w-[40rem] text-sm">
+            <thead className="bg-brand-tint text-xs text-muted">
+              <tr className="border-y border-line text-left">
+                <th scope="col" className="px-3 py-2">Segment</th>
+                <th scope="col" className="px-3 py-2">System</th>
+                <th scope="col" className="px-3 py-2">Team</th>
+                <th scope="col" className="px-3 py-2 text-right">From (M/yr)</th>
+                <th scope="col" className="px-3 py-2 text-right">Below (M/yr)</th>
+                <th scope="col" className="px-3 py-2 text-right">Target (%)</th>
+                <th scope="col" className="px-3 py-2 text-center">Active</th>
+              </tr>
+            </thead>
+            <tbody>
+              {targets.map((t) => {
+                const r = rows[t.key];
+                return (
+                  <tr key={t.key} className="border-b border-line/60">
+                    <th scope="row" className="px-3 py-1.5 text-left font-normal text-ink">{t.label}</th>
+                    <td className="px-3 py-1.5 text-xs text-muted">{t.system === "any" ? "any" : t.system === "6800" ? "6800/8800" : t.system}</td>
+                    <td className="px-3 py-1.5 text-xs text-muted">{t.team ?? "any"}</td>
+                    <td className="px-3 py-1.5 text-right">
+                      <input aria-label={`${t.label}: band from (million THB a year)`} type="number" min={0} step={0.1} value={r.minM} onChange={(e) => setRow(t.key, { minM: e.target.value })} className={SMALL} />
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      <input aria-label={`${t.label}: band below (million THB a year)`} type="number" min={0} step={0.1} value={r.maxM} onChange={(e) => setRow(t.key, { maxM: e.target.value })} className={SMALL} />
+                    </td>
+                    <td className="px-3 py-1.5 text-right">
+                      <input aria-label={`${t.label}: target %`} type="number" min={0} max={1000} step={0.5} value={r.targetPct} placeholder="case" onChange={(e) => setRow(t.key, { targetPct: e.target.value })} className={SMALL} />
+                    </td>
+                    <td className="px-3 py-1.5 text-center">
+                      <input aria-label={`${t.label}: active`} type="checkbox" checked={r.active} onChange={(e) => setRow(t.key, { active: e.target.checked })} className="h-4 w-4 accent-[var(--brand)]" />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         <div className="flex flex-wrap gap-x-8 gap-y-5">
-          <Field id="netpct" label="Bonus over entitlement by more than (%)" hint="25 means Bonus worth more than 125% of the entitlement." value={form.netOverPct} onChange={set("netOverPct")} step={1} max={1000} />
-          <Field id="netmin" label="and by at least (THB)" hint="Small absolute overshoots are ignored." value={form.netMinExcess} onChange={set("netMinExcess")} step={1000} max={100000000} />
+          <Field id="warnmult" label="Watch up to (× target)" hint="1.5 means up to 1.5 times the target is Watch; above it is Act." value={form.warnMultiple} onChange={set("warnMultiple")} step={0.1} max={10} />
+          <Field id="actmin" label="Flag Act accounts from (THB a year)" hint="An Act account is flagged (Alerts list, Flagged only filter) only when its give-away cost, annualised, reaches this." value={form.actMinCostYr} onChange={set("actMinCostYr")} step={10000} max={100000000} />
           <Field id="focmin" label="Stand-alone FOC flagged from (THB, selected year)" hint="FOC given with no reagent sale (it carries VAT; main reagent given free counts too) is not compared with the formula; an account is flagged once its FOC cost in the year selected on the Dashboard reaches this (the latest 12 months of data when the Year filter is All years)." value={form.focStandaloneMin} onChange={set("focStandaloneMin")} step={1000} max={100000000} />
         </div>
+        <label htmlFor="kpiex" className="mb-1 mt-5 block text-sm font-medium text-ink">Accounts with no segment target (comma-separated account numbers)</label>
+        <input id="kpiex" type="text" value={form.kpiExcludedAccounts} onChange={(e) => set("kpiExcludedAccounts")(e.target.value)} className="w-full max-w-md rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm tabular-nums focus:border-brand focus:outline-none" />
+        <p className="mt-1 max-w-md text-xs text-muted">Tenders and other special contracts, e.g. MoH Cambodia. Leading zeros are optional. These accounts show &quot;No segment target&quot; and are never flagged on the KPI.</p>
       </section>
 
       <section aria-labelledby="alert-heading">

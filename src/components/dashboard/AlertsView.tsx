@@ -1,14 +1,14 @@
 import { Card, Badge } from "@/components/ui";
 import { ROW_HOVER } from "@/lib/hoverStyles";
 import { cn } from "@/lib/cn";
-import type { AnnualOverAccount, OverQuotaAccount, StandaloneFocAccount } from "@/lib/dashboard/alertLists";
-import { formatOverPct } from "@/lib/dashboard/accountQuota";
+import type { ActAccount, AnnualOverAccount, StandaloneFocAccount } from "@/lib/dashboard/alertLists";
 import type { FinanceRow } from "@/lib/dashboard/focFinance";
 import { RatioBadge } from "./RatioBadge";
 
 export type FinanceTeamRow = FinanceRow;
 
 const money = (n: number) => Math.round(n).toLocaleString();
+const pct = (n: number | null) => (n === null ? "—" : `${n.toFixed(1)}%`);
 
 /** Each list renders twice (phone card + table row); past the biggest hundred nobody reads on. */
 const MAX_ROWS = 100;
@@ -19,28 +19,28 @@ const Overflow = ({ total }: { total: number }) =>
   ) : null;
 
 /**
- * Accounts over quota (Bonus given beyond the whole entitlement, biggest
- * excess first), accounts with stand-alone FOC past its threshold, then the
+ * Accounts rated Act on the segment KPI (biggest Above formula first),
+ * accounts with stand-alone FOC past its threshold, then the
  * finance tables (cost and cost/revenue by month and by team). Figures are
  * within the selected year (all loaded months for All years), same as the drawer.
  */
 export function AlertsView({
   mode = "formula",
   annualOver = [],
-  overQuota,
+  act,
   standalone,
   byMonth,
   byTeam,
 }: {
-  /** Annual-quota Products list items over their yearly quota instead of the net rule and stand-alone FOC. */
+  /** Annual-quota Products list items over their yearly quota instead of the KPI and stand-alone FOC. */
   mode?: "formula" | "annual";
   annualOver?: AnnualOverAccount[];
-  overQuota: OverQuotaAccount[];
+  act: ActAccount[];
   standalone: StandaloneFocAccount[];
   byMonth: FinanceRow[];
   byTeam: FinanceRow[];
 }) {
-  const over = overQuota.slice(0, MAX_ROWS);
+  const over = act.slice(0, MAX_ROWS);
   const foc = standalone.slice(0, MAX_ROWS);
   const annual = mode === "annual";
   return (
@@ -48,15 +48,15 @@ export function AlertsView({
       {annual && <AnnualOverCard rows={annualOver} />}
       {!annual && (<>
       <Card className="p-4">
-        <h2 className="mb-1 text-sm font-semibold text-ink">Accounts over quota</h2>
+        <h2 className="mb-1 text-sm font-semibold text-ink">Accounts to act on</h2>
         <p className="mb-3 text-xs text-muted">
-          Actual Bonus (master prices) beyond the Quota Bonus the formula earns, past the thresholds in Settings, by excess value. The items driving it are information: reps legitimately swap one item for another.
+          Give-away cost (FOC + Bonus) more than the warning multiple of the segment target in Settings, biggest Above formula first. Above formula = given beyond the formula: cut it or record the reason. Low volume = the formula itself is above the target: plan volume with the lab. Flag = past the minimum annual cost. The items listed are information: reps legitimately swap one item for another.
         </p>
-        {overQuota.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted">No accounts over quota for this filter.</p>
+        {act.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted">No accounts to act on for this filter.</p>
         ) : (
           <>
-            <Overflow total={overQuota.length} />
+            <Overflow total={act.length} />
             <div className="divide-y divide-line border-y border-line md:hidden">
               {over.map((r) => (
                 <div key={r.accountName} className="py-3">
@@ -65,10 +65,13 @@ export function AlertsView({
                       <h3 className="truncate text-sm font-medium text-ink">{r.accountName}</h3>
                       <p className="text-xs text-muted">{r.team ?? "—"}</p>
                     </div>
-                    <span className="shrink-0 text-sm font-medium tabular-nums text-negative">{money(r.excessValue)}</span>
+                    <span className="inline-flex shrink-0 items-center gap-2 text-sm font-medium tabular-nums text-negative">
+                      {money(r.aboveFormula)}
+                      {r.flagged && <Badge tone="negative">Flag</Badge>}
+                    </span>
                   </div>
                   <p className="mt-1 text-xs tabular-nums text-muted">
-                    Bonus {money(r.bonusValue)} / Quota {money(r.entitledValue)} · {formatOverPct(r.overPct)}
+                    {pct(r.costPct)} vs {pct(r.targetPct)} target · Low volume {money(r.lowVolume)}
                   </p>
                   {r.topItems.length > 0 && (
                     <p className="mt-1 text-xs text-muted">{r.topItems.map((i) => `${i.productName} (+${i.over.toLocaleString()})`).join(" · ")}</p>
@@ -77,15 +80,16 @@ export function AlertsView({
               ))}
             </div>
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[56rem] text-sm">
+              <table className="w-full min-w-[60rem] text-sm">
                 <thead className="bg-brand-tint text-xs text-muted">
                   <tr className="border-y border-line text-left">
                     <th scope="col" className="px-3 py-2">Account</th>
-                    <th scope="col" className="px-3 py-2 text-right">Quota Bonus</th>
-                    <th scope="col" className="px-3 py-2 text-right">Actual Bonus</th>
-                    <th scope="col" className="px-3 py-2 text-right">Excess (THB)</th>
-                    <th scope="col" className="px-3 py-2 text-right">Excess %</th>
-                    <th scope="col" className="px-3 py-2">Items driving it</th>
+                    <th scope="col" className="px-3 py-2 text-right">Revenue</th>
+                    <th scope="col" className="px-3 py-2 text-right">FOC+Bonus cost</th>
+                    <th scope="col" className="px-3 py-2 text-right">Cost/rev. vs target</th>
+                    <th scope="col" className="px-3 py-2 text-right">Above formula</th>
+                    <th scope="col" className="px-3 py-2 text-right">Low volume</th>
+                    <th scope="col" className="px-3 py-2">Items over quota</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -95,10 +99,18 @@ export function AlertsView({
                         <div className="truncate" title={r.accountName}>{r.accountName}</div>
                         {r.team && <div className="text-xs text-muted">{r.team}</div>}
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{money(r.entitledValue)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{money(r.bonusValue)}</td>
-                      <td className="px-3 py-2 text-right font-medium tabular-nums text-negative">{money(r.excessValue)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{formatOverPct(r.overPct)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.revenue)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.givenCost)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        <span className="font-medium text-negative">{pct(r.costPct)}</span> <span className="text-xs text-muted">vs {pct(r.targetPct)}</span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="font-medium text-negative">{money(r.aboveFormula)}</span>
+                          {r.flagged && <Badge tone="negative">Flag</Badge>}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(r.lowVolume)}</td>
                       <td className="px-3 py-2 text-xs text-muted">
                         {r.topItems.length === 0 ? "—" : (
                           <ul className="space-y-0.5">
