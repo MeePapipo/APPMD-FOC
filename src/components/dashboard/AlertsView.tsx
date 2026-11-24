@@ -50,7 +50,9 @@ export function AlertsView({
       <Card className="p-4">
         <h2 className="mb-1 text-sm font-semibold text-ink">Accounts to act on</h2>
         <p className="mb-3 text-xs text-muted">
-          Give-away cost (FOC + Bonus) more than the warning multiple of the segment target in Settings, biggest Above formula first. Above formula = given beyond the formula: cut it or record the reason. Low volume = the formula itself is above the target: plan volume with the lab. Flag = past the minimum annual cost. The items listed are information: reps legitimately swap one item for another.
+          Accounts rated Act: they gave away (FOC + Bonus, at cost) more than the warning multiple of their segment&apos;s target. Priority accounts come first, then the biggest Above formula.
+          <br />Above formula = given beyond what the formula allows; cut it or record the reason. Low volume = small batches, so even the formula is above the target; plan volume with the lab.
+          Priority = large enough in a year (Admin › Settings) to follow up first. The items listed are for information: reps may swap one item for another.
         </p>
         {act.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted">No accounts to act on for this filter.</p>
@@ -67,11 +69,11 @@ export function AlertsView({
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-2 text-sm font-medium tabular-nums text-negative">
                       {money(r.aboveFormula)}
-                      {r.flagged && <Badge tone="negative">Flag</Badge>}
+                      {r.flagged && <Badge tone="negative">Priority</Badge>}
                     </span>
                   </div>
                   <p className="mt-1 text-xs tabular-nums text-muted">
-                    {pct(r.costPct)} vs {pct(r.targetPct)} target · Low volume {money(r.lowVolume)}
+                    Gave away {pct(r.costPct)} of revenue, target {pct(r.targetPct)} · Above formula {money(r.aboveFormula)} · Low volume {money(r.lowVolume)}
                   </p>
                   {r.topItems.length > 0 && (
                     <p className="mt-1 text-xs text-muted">{r.topItems.map((i) => `${i.productName} (+${i.over.toLocaleString()})`).join(" · ")}</p>
@@ -86,10 +88,10 @@ export function AlertsView({
                     <th scope="col" className="px-3 py-2">Account</th>
                     <th scope="col" className="px-3 py-2 text-right">Revenue</th>
                     <th scope="col" className="px-3 py-2 text-right">FOC+Bonus cost</th>
-                    <th scope="col" className="px-3 py-2 text-right">Cost/rev. vs target</th>
+                    <th scope="col" className="px-3 py-2 text-right">Gave away (% of revenue) vs target</th>
                     <th scope="col" className="px-3 py-2 text-right">Above formula</th>
                     <th scope="col" className="px-3 py-2 text-right">Low volume</th>
-                    <th scope="col" className="px-3 py-2">Items over quota</th>
+                    <th scope="col" className="px-3 py-2">Items above formula</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -107,7 +109,7 @@ export function AlertsView({
                       <td className="px-3 py-2 text-right tabular-nums">
                         <span className="inline-flex items-center gap-2">
                           <span className="font-medium text-negative">{money(r.aboveFormula)}</span>
-                          {r.flagged && <Badge tone="negative">Flag</Badge>}
+                          {r.flagged && <Badge tone="negative">Priority</Badge>}
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{money(r.lowVolume)}</td>
@@ -132,12 +134,12 @@ export function AlertsView({
       </Card>
 
       <Card className="p-4">
-        <h2 className="mb-1 text-sm font-semibold text-ink">Stand-alone FOC</h2>
+        <h2 className="mb-1 text-sm font-semibold text-ink">FOC with no sale</h2>
         <p className="mb-3 text-xs text-muted">
-          FOC given with no reagent sold alongside it (it carries VAT), for accounts past the stand-alone threshold in Settings.
+          Free goods given without a reagent bill alongside (they carry VAT), for accounts over the limit set in Admin › Settings.
         </p>
         {standalone.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted">No stand-alone FOC past its threshold for this filter.</p>
+          <p className="py-8 text-center text-sm text-muted">No account is over the limit for this filter.</p>
         ) : (
           <>
             <Overflow total={standalone.length} />
@@ -147,7 +149,7 @@ export function AlertsView({
                   <tr className="border-y border-line text-left">
                     <th scope="col" className="px-3 py-2">Account</th>
                     <th scope="col" className="px-3 py-2">Team</th>
-                    <th scope="col" className="px-3 py-2 text-right">Stand-alone FOC (THB)</th>
+                    <th scope="col" className="px-3 py-2 text-right">FOC with no sale (THB)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -156,7 +158,7 @@ export function AlertsView({
                       <td className="max-w-64 truncate px-3 py-2" title={r.accountName}>{r.accountName}</td>
                       <td className="px-3 py-2 text-xs text-muted">{r.team ?? "—"}</td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        <span className="inline-flex items-center gap-2">{money(r.cost)} <Badge tone="warning">Flag</Badge></span>
+                        <span className="inline-flex items-center gap-2">{money(r.cost)} <Badge tone="warning">Over limit</Badge></span>
                       </td>
                     </tr>
                   ))}

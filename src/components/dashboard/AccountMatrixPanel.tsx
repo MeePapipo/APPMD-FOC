@@ -18,7 +18,7 @@ import type { EntitlementLite } from "@/lib/dashboard/focExports";
 import { quotaBand } from "@/lib/dashboard/annualQuota";
 import type { NetSummary } from "@/lib/dashboard/entitlement";
 import { DEFAULT_ITEM_GROUPS } from "@/lib/dashboard/itemGroups";
-import { KPI_TONE, annualYearSummary, compactThb, formatOverPct, kpiSummary } from "@/lib/dashboard/accountQuota";
+import { KPI_TONE, annualYearSummary, compactThb, kpiSummary } from "@/lib/dashboard/accountQuota";
 import type { KpiVerdict } from "@/lib/dashboard/segmentKpi";
 
 type YearQuotaRow = { quota: number; free: number; focQty: number; bonusQty: number; significant: boolean; warning?: boolean };
@@ -61,18 +61,19 @@ function givenFor(y: YearQuotaRow, split: Split): number {
 const BAND_TEXT = { green: "text-positive", amber: "text-warning", red: "text-negative" } as const;
 
 function VsQuota({ row, split, annual }: { row: YearQuotaRow | undefined; split: Split; annual: boolean }) {
-  if (!row) return <span className="text-xs text-muted">{annual ? "No quota" : "No quota rule"}</span>;
+  if (!row) return <span className="text-xs text-muted">{annual ? "No quota" : "Not in the formula"}</span>;
   const given = givenFor(row, split);
   const diff = given - row.quota;
   const pct = row.quota > 0 ? (given / row.quota) * 100 : null;
   const status = row.significant ? "Over Quota" : row.warning ? "Warning" : row.free > row.quota ? "Over" : "Within";
+  // Formula Products call the red state "Above formula", the same words as the KPI block above the table.
   return (
     <span className="inline-flex flex-col items-end gap-0.5 whitespace-nowrap tabular-nums">
       <span className={cn("text-sm font-semibold", annual && pct !== null ? BAND_TEXT[quotaBand(pct)] : "text-ink")}>
-        {pct === null ? "no quota" : `${Math.round(pct)}%`}{" "}
+        {pct === null ? (annual ? "no quota" : "not in formula") : `${Math.round(pct)}%`}{" "}
         <span className={cn("text-xs font-medium", diff > 0 ? "text-negative" : "text-positive")}>({signed(diff)})</span>
       </span>
-      {status === "Over Quota" && <Badge tone="negative">Over Quota</Badge>}
+      {status === "Over Quota" && <Badge tone="negative">{annual ? "Over Quota" : "Above formula"}</Badge>}
       {status === "Warning" && <Badge tone="warning">Warning</Badge>}
       {status === "Over" && <Badge tone="warning">Over</Badge>}
       {status === "Within" && <Badge tone="positive">Within</Badge>}
@@ -83,7 +84,7 @@ function VsQuota({ row, split, annual }: { row: YearQuotaRow | undefined; split:
 const quotaHint = (year: number, annual = false) =>
   annual
     ? `Quota ${year}: the yearly quota set in Tableau (Quota(Year)), in units. % = FOC + Bonus given in the year / quota.`
-    : `Quota ${year}: what this account may be given for the year, worked out from the reagents it bought (in units).`;
+    : `Formula ${year}: what the formula allows this account for the year, worked out from the reagents it bought (in units).`;
 
 /**
  * The expanded body of an Accounts-view row: product x Jan..Dec for one year.
@@ -95,7 +96,7 @@ const quotaHint = (year: number, annual = false) =>
 export function AccountMatrixPanel({
   name,
   year,
-  measure,
+  measure: initialMeasure,
   itemGroups,
   product,
   quotaMode,
@@ -117,6 +118,8 @@ export function AccountMatrixPanel({
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [split, setSplit] = useState<Split>("both");
+  // Units or THB for the month cells. Lives here, beside the table it changes; the page's `m` param only sets the start.
+  const [measure, setMeasure] = useState<Measure>(initialMeasure);
   const igQuery = `${allYears ? "&span=all" : ""}${itemGroups ? `&ig=${encodeURIComponent(itemGroups)}` : ""}${product ? `&pl3=${encodeURIComponent(product)}` : ""}`;
 
   useEffect(() => {
@@ -148,6 +151,8 @@ export function AccountMatrixPanel({
   const annual = (data.quotaMode ?? quotaMode) === "annual";
   const net = annual ? undefined : data.entitlement.net;
   const unit = measure === "qty" ? "units" : "THB";
+  // Annual-quota Products have a real yearly quota from Tableau; formula Products an allowance from the formula.
+  const word = annual ? "Quota" : "Formula";
 
   return (
     <div className="px-1 pb-4 pt-3">
@@ -167,7 +172,20 @@ export function AccountMatrixPanel({
             </button>
           ))}
         </div>
-        <span className="text-xs text-muted">{matrix.year} by month, {unit}. Quota and vs Quota are always in units and cover {matrix.year} only. Hover a figure for its FOC/Bonus split.</span>
+        <div role="group" aria-label="Show quantities or cost" className="inline-flex overflow-hidden rounded-lg border border-line-strong text-xs">
+          {([["qty", "Quantity"], ["cost", "Cost (THB)"]] as const).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={measure === v}
+              onClick={() => setMeasure(v)}
+              className={cn("px-2.5 py-1", measure === v ? "bg-brand text-white" : "bg-surface text-ink hover:bg-canvas")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-muted">{matrix.year} by month, {unit}. {word} and vs {word} are always in units and cover {matrix.year} only. Hover a figure for its FOC/Bonus split.</span>
         <div className="ml-auto flex flex-wrap items-start gap-2">
           <DownloadButton href={`/api/dashboard/account/export?${query}&format=csv`} label="CSV"><Download className="h-4 w-4" aria-hidden="true" /></DownloadButton>
           <DownloadButton href={`/api/dashboard/account/export?${query}&format=pdf`} label="PDF"><Download className="h-4 w-4" aria-hidden="true" /></DownloadButton>
@@ -196,7 +214,7 @@ export function AccountMatrixPanel({
                   </div>
                   <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
                     <CardStat label="Prior year" value={fmt(value(r.prior)) || "0"} title={splitTitle(r.prior)} />
-                    <CardStat label={`Quota ${matrix.year}`} value={e ? e.quota.toLocaleString() : "—"} title={quotaHint(matrix.year, annual)} strong />
+                    <CardStat label={`${word} ${matrix.year}`} value={e ? e.quota.toLocaleString() : "—"} title={quotaHint(matrix.year, annual)} strong />
                     <CardStat label={`YTD ${matrix.year}`} value={fmt(value(r.ytd)) || "0"} title={splitTitle(r.ytd)} strong />
                   </dl>
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -221,20 +239,20 @@ export function AccountMatrixPanel({
                   <th scope="col" className="sticky left-0 z-10 bg-brand-tint px-3 pt-2" />
                   {showGroup && <th scope="col" />}
                   <th scope="col" className="px-2 pt-2 text-right font-medium">Last year</th>
-                  <th scope="col" className="px-2 pt-2 text-right font-medium text-ink" title={quotaHint(matrix.year, annual)}>Quota {matrix.year}</th>
+                  <th scope="col" className="px-2 pt-2 text-right font-medium text-ink" title={quotaHint(matrix.year, annual)}>{word} {matrix.year}</th>
                   <th scope="col" colSpan={12} className="border-l border-line px-2 pt-2 text-center font-medium">{matrix.year} by month</th>
-                  <th scope="col" colSpan={2} className="border-l border-line px-3 pt-2 text-right font-medium text-ink">{matrix.year} YTD vs quota</th>
+                  <th scope="col" colSpan={2} className="border-l border-line px-3 pt-2 text-right font-medium text-ink">{matrix.year} YTD vs {word.toLowerCase()}</th>
                 </tr>
                 <tr className="border-b border-line">
                   <th scope="col" className="sticky left-0 z-10 min-w-56 bg-brand-tint px-3 py-2 text-left">Product</th>
                   {showGroup && <th scope="col" className="px-2 py-2 text-left">Item Group</th>}
                   <th scope="col" className="px-2 py-2 text-right" title="Given last year (total)">Prior yr</th>
-                  <th scope="col" className="bg-brand-tint/70 px-2 py-2 text-right text-sm font-semibold text-ink" title={quotaHint(matrix.year, annual)}>Quota</th>
+                  <th scope="col" className="bg-brand-tint/70 px-2 py-2 text-right text-sm font-semibold text-ink" title={quotaHint(matrix.year, annual)}>{word}</th>
                   {MONTH_SHORT.map((m, i) => (
                     <th key={m} scope="col" className={cn("px-1.5 py-2 text-right font-normal", i === 0 && "border-l border-line")}>{m}</th>
                   ))}
                   <th scope="col" className="border-l border-line px-2 py-2 text-right text-sm font-semibold text-ink" title={`Given in ${matrix.year} so far`}>YTD</th>
-                  <th scope="col" className="px-3 py-2 text-right text-sm font-semibold text-ink" title="YTD as a % of the quota, with the units above (+) or below (−) it">vs Quota</th>
+                  <th scope="col" className="px-3 py-2 text-right text-sm font-semibold text-ink" title={`YTD as a % of the ${word.toLowerCase()}, with the units above (+) or below (−) it`}>vs {word}</th>
                 </tr>
               </thead>
               <tbody>
@@ -289,68 +307,91 @@ function CardStat({ label, value, title, strong }: { label: string; value: strin
   );
 }
 
+/** "1 segment": its name and target; several: each with its revenue and target. */
+function targetText(kpi: KpiVerdict): string | null {
+  const segs = kpi.segments.filter((sg) => sg.revenue > 0);
+  if (segs.length === 0 || kpi.targetPct === null) return null;
+  const one = (sg: KpiVerdict["segments"][number]) => `${sg.label} ${sg.targetPct === null ? "no fixed target (formula used)" : `${sg.targetPct}%`}`;
+  if (segs.length === 1) return `Target for ${one(segs[0])}.`;
+  return `Target ${pctText(kpi.targetPct)}, blended from ${segs.map((sg) => `${one(sg)} on ${compactThb(sg.revenue)} revenue`).join(" · ")}.`;
+}
+
+const pctText = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
+
 /**
- * The account verdict above the matrix: status against the segment target, given vs formula vs target
- * (at cost), the split of the part above target, stand-alone FOC, and the segments it was rated on.
- * The old Bonus vs Quota Bonus figure stays as one line of information.
+ * The account verdict above the matrix, written to be read top to bottom: the status in one sentence,
+ * given vs what the target allows, then why it is over (given beyond the formula vs low volume) and
+ * FOC with no sale. Everything is at Tableau cost, for the same period as the item table's quota.
  */
 function KpiStrip({ kpi, net, period }: { kpi: KpiVerdict; net: NetSummary; period: string }) {
-  const tile = "rounded-lg border border-line bg-canvas px-3 py-2";
+  const tile = "rounded-lg border border-line bg-surface px-3 py-2";
   const q = kpiSummary(kpi)!;
   const rated = q.status !== "none" && q.status !== "excluded";
+  const over = kpi.excess > 0;
+  const times = kpi.ratio !== null && kpi.ratio > 1 ? `${kpi.ratio.toFixed(1)}× the target` : null;
   return (
-    <>
-      <p className="mb-1 text-xs text-muted">
-        Account verdict for {period}: give-away cost (FOC + Bonus, Tableau cost) as % of main-reagent revenue, against the segment target.
+    <section aria-label="Account KPI" className="mb-3 rounded-lg border border-line bg-canvas p-3 text-sm">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink">
+        {rated ? <Badge tone={KPI_TONE[q.status]}>{q.label}</Badge> : <span className="font-medium text-muted">{q.label}</span>}
+        {kpi.flagged && <Badge tone="negative">Priority</Badge>}
+        {rated && kpi.costPct !== null && (
+          <span>
+            Gave away <strong className={cn(q.status === "act" && "text-negative")}>{pctText(kpi.costPct)}</strong> of main-reagent revenue in {period}
+            {times ? <>, <strong>{times}</strong>.</> : "."}
+          </span>
+        )}
+        {q.status === "none" && <span className="text-muted">No main-reagent revenue in {period}, so there is nothing to measure against.</span>}
+        {q.status === "excluded" && <span className="text-muted">This account has no segment target (excluded in Admin › Settings).</span>}
       </p>
-      <dl className="mb-2 grid grid-cols-2 gap-2 text-xs lg:grid-cols-4" aria-label="Account KPI summary">
-        <div className={tile} title="On target: at or below the segment target. Watch: up to the warning multiple in Settings. Act: above it.">
-          <dt className="text-muted">KPI</dt>
-          <dd className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums text-ink">
-            {rated ? <Badge tone={KPI_TONE[q.status]}>{q.label}</Badge> : <span className="text-muted">{q.label}</span>}
-            {q.line && <span className={cn(q.status === "act" && "font-semibold text-negative")}>{q.line}</span>}
-            {kpi.flagged && <Badge tone="negative">Flag</Badge>}
-          </dd>
+      {rated && targetText(kpi) && <p className="mt-1 text-xs text-muted">{targetText(kpi)}</p>}
+
+      {rated && (
+        <dl className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Given against the target">
+          <div className={tile}>
+            <dt className="text-xs text-muted">Given (FOC + Bonus)</dt>
+            <dd className="font-semibold tabular-nums text-ink">{compactThb(kpi.givenCost)} THB</dd>
+          </div>
+          <div className={tile}>
+            <dt className="text-xs text-muted">The target allows</dt>
+            <dd className="font-semibold tabular-nums text-ink">{compactThb(kpi.targetCost)} THB</dd>
+          </div>
+          <div className={tile}>
+            <dt className="text-xs text-muted">{over ? "Over the target by" : "Under the target by"}</dt>
+            <dd className={cn("font-semibold tabular-nums", over ? "text-negative" : "text-positive")}>{compactThb(Math.abs(kpi.excess))} THB</dd>
+          </div>
+        </dl>
+      )}
+
+      {rated && over && (
+        <div className="mt-3">
+          <p className="text-xs font-medium text-ink">Why it is over the target</p>
+          <ul className="mt-1 space-y-1 text-xs text-ink">
+            <li>
+              <strong className={cn(kpi.aboveFormula >= 1000 && "text-negative")}>Above formula: {kpi.aboveFormula >= 1000 ? `${compactThb(kpi.aboveFormula)} THB` : "none"}</strong>
+              <span className="text-muted"> — given beyond what the formula allows for the reagents bought. Cut it, or record the reason.</span>
+            </li>
+            <li>
+              <strong>Low volume: {kpi.lowVolume >= 1000 ? `${compactThb(kpi.lowVolume)} THB` : "none"}</strong>
+              <span className="text-muted"> — the lab runs small batches, so even the formula gives more than the target. Plan volume with the lab.</span>
+            </li>
+          </ul>
         </div>
-        <div className={tile} title={`Given ${kpi.givenCost.toLocaleString()} THB · formula allowance ${kpi.allowanceCost.toLocaleString()} THB (collection kits and other optional items left out) · segment target ${kpi.targetCost.toLocaleString()} THB`}>
-          <dt className="text-muted">Given · Formula · Target</dt>
-          <dd className="text-sm tabular-nums text-ink">
-            {compactThb(kpi.givenCost)} · {compactThb(kpi.allowanceCost)} · {compactThb(kpi.targetCost)} THB
-          </dd>
-        </div>
-        <div className={tile} title="Above formula: given beyond what the formula allows (free main reagent, collection kits, consumables above need) — cut it or record the reason. Low volume: the formula itself gives more than the segment target because the lab runs small batches — plan volume with the lab.">
-          <dt className="text-muted">Above target</dt>
-          <dd className="text-sm tabular-nums text-ink">
-            {kpi.excess > 0 ? (
-              <>
-                <span className={cn(kpi.aboveFormula > 0 && "font-semibold text-negative")}>Above formula {compactThb(kpi.aboveFormula)}</span>
-                <span className="text-xs text-muted"> · Low volume {compactThb(kpi.lowVolume)}</span>
-              </>
-            ) : (
-              <span className="text-muted">—</span>
-            )}
-          </dd>
-        </div>
-        <div className={tile} title="Given with no reagent sold alongside it; carries VAT">
-          <dt className="text-muted">Stand-alone FOC</dt>
-          <dd className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums text-ink">
-            {compactThb(net.focStandaloneCost)} THB
-            {net.focFlagged && <Badge tone="warning">Flag</Badge>}
-          </dd>
-        </div>
-      </dl>
-      {kpi.segments.length > 0 && (
-        <p className="mb-1 text-xs text-muted">
-          Segments:{" "}
-          {kpi.segments
-            .map((sg) => `${sg.label} ${compactThb(sg.revenue)} revenue, target ${sg.targetPct === null ? "case by case" : `${sg.targetPct}%`}`)
-            .join(" · ")}
+      )}
+
+      {net.focStandaloneCost > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink">
+          <span>
+            <strong>FOC with no sale: {compactThb(net.focStandaloneCost)} THB</strong>
+            <span className="text-muted"> — free goods given without a reagent bill alongside.</span>
+          </span>
+          {net.focFlagged && <Badge tone="warning">Over limit</Badge>}
         </p>
       )}
-      <p className="mb-3 text-[11px] text-muted" title="The earlier account rule, kept as information: Bonus given vs the Bonus the formula earns, both at master prices">
-        For information: Actual Bonus {compactThb(net.bonusValue)} vs Quota Bonus {compactThb(net.entitledValue)} at master prices ({formatOverPct(net.overPct)}).
-      </p>
-    </>
+
+      {kpi.flagged && (
+        <p className="mt-2 text-[11px] text-muted">Priority = rated Act and the give-away is large enough in a year (Admin › Settings) to follow up first.</p>
+      )}
+    </section>
   );
 }
 

@@ -37,12 +37,12 @@ type SortKey = "productName" | "expected" | "focQty" | "bonusQty" | "free" | "ov
 
 const COLUMNS: { key: SortKey; label: string; align?: "right" }[] = [
   { key: "productName", label: "Product" },
-  { key: "expected", label: "Quota", align: "right" },
+  { key: "expected", label: "Formula", align: "right" },
   { key: "focQty", label: "FOC", align: "right" },
   { key: "bonusQty", label: "Bonus", align: "right" },
   { key: "free", label: "FOC + Bonus", align: "right" },
   { key: "over", label: "Over by", align: "right" },
-  { key: "ratio", label: "× Quota", align: "right" },
+  { key: "ratio", label: "× Formula", align: "right" },
   { key: "excessValue", label: "Excess value (฿)", align: "right" },
 ];
 
@@ -56,12 +56,12 @@ function sortValue(r: EntitlementRow, key: SortKey): number | string {
 }
 
 const BUCKETS: { key: EntitlementRow["bucket"]; title: string; hint: string; totalKey: keyof Entitlement["totals"]; defaultOpen?: boolean }[] = [
-  { key: "over", title: "Over Quota", hint: "Given more than the quota", totalKey: "overCost", defaultOpen: true },
-  { key: "within", title: "Within quota", hint: "Given the quota or less", totalKey: "withinCost" },
+  { key: "over", title: "Above formula", hint: "Given more than the formula allows", totalKey: "overCost", defaultOpen: true },
+  { key: "within", title: "Within formula", hint: "Given what the formula allows or less", totalKey: "withinCost" },
   { key: "noRule", title: "No formula", hint: "In neither the master file nor the Additional FOC list", totalKey: "noRuleCost" },
-  { key: "reagent", title: "Main reagent given free", hint: "Not compared with a quota, but counted in the base of the other items' quota (free reagent is run on the instrument) — cost shown as is", totalKey: "reagentFreeCost" },
+  { key: "reagent", title: "Main reagent given free", hint: "Not compared with the formula, but counted in the base of the other items' formula (free reagent is run on the instrument) — cost shown as is", totalKey: "reagentFreeCost" },
   { key: "wrongPlatform", title: "Wrong instrument model", hint: "Has a formula, but for a model this account does not run", totalKey: "wrongPlatformCost" },
-  { key: "additional", title: "Additional FOC", hint: "Give-aways not tied to an assay, so no quota — counted as cost incurred", totalKey: "additionalCost" },
+  { key: "additional", title: "Additional FOC", hint: "Give-aways not tied to an assay, so not in the formula — counted as cost incurred", totalKey: "additionalCost" },
 ];
 
 /** "Quota vs actual given" — Part 2 of the account drill-down. Mirrors the
@@ -110,11 +110,11 @@ export function EntitlementTable({ entitlement, period = null }: { entitlement: 
 
   return (
     <div>
-      <h3 className="mb-1 text-sm font-semibold text-ink">Quota vs actually given</h3>
+      <h3 className="mb-1 text-sm font-semibold text-ink">Formula vs actually given</h3>
       <p className="mb-1 text-xs text-muted">{period ? `Year ${period} only` : "Covers the whole data range"}, independent of the month filter · quantities in boxes</p>
       {typeof entitlement.bills === "number" && (
         <p className="mb-3 text-xs text-muted">
-          Reagent bills (months with sales): {entitlement.bills.toLocaleString()} · over quota by up to +{entitlement.bills.toLocaleString()} = <span className="font-medium text-warning">Warning</span> (yellow) · more than that = <span className="font-medium text-negative">Over Quota</span> (red)
+          Reagent bills (months with sales): {entitlement.bills.toLocaleString()} · above the formula by up to +{entitlement.bills.toLocaleString()} = <span className="font-medium text-warning">Warning</span> (yellow) · more than that = <span className="font-medium text-negative">Above formula</span> (red)
         </p>
       )}
 
@@ -158,9 +158,9 @@ export function EntitlementTable({ entitlement, period = null }: { entitlement: 
                     <td className="py-2 pl-3 pr-3 text-right font-semibold text-ink">
                       ฿{money(total)}
                       {b.key === "over" && entitlement.totals.significantCost > 0 && entitlement.totals.significantCost < total && (
-                        // The Accounts list's "Over Quota" figure is the red part only; show both so the two tie out.
-                        <span className="mt-0.5 block whitespace-nowrap text-[11px] font-normal leading-tight" title="Over Quota = beyond +1 per bill (the figure on the Accounts list); Warning = within it">
-                          <span className="block text-negative">Over Quota ฿{money(entitlement.totals.significantCost)}</span>
+                        // The red "Above formula" part and the yellow Warning part, so the two tie out with the item badges.
+                        <span className="mt-0.5 block whitespace-nowrap text-[11px] font-normal leading-tight" title="Above formula = beyond +1 per bill; Warning = within it">
+                          <span className="block text-negative">Above formula ฿{money(entitlement.totals.significantCost)}</span>
                           <span className="block text-warning">Warning ฿{money(total - entitlement.totals.significantCost)}</span>
                         </span>
                       )}
@@ -180,7 +180,7 @@ export function EntitlementTable({ entitlement, period = null }: { entitlement: 
                             )}
                             {r.significant && (
                               <span className="ml-2 align-middle">
-                                <Badge tone="negative">Over Quota</Badge>
+                                <Badge tone="negative">Above formula</Badge>
                               </span>
                             )}
                             {!r.significant && r.severity === "warning" && (
@@ -197,7 +197,7 @@ export function EntitlementTable({ entitlement, period = null }: { entitlement: 
                             {hasQuota ? (r.over > 0 ? `+${r.over.toLocaleString()}` : r.over.toLocaleString()) : "—"}
                           </td>
                           <td className={`py-2 pr-3 text-right tabular-nums font-medium text-muted`}>
-                            {r.ratio !== null ? `${r.ratio.toFixed(2)}×` : hasQuota ? "No quota" : "—"}
+                            {r.ratio !== null ? `${r.ratio.toFixed(2)}×` : hasQuota ? "Zero in formula" : "—"}
                           </td>
                           <td className="py-2 pl-3 pr-3 text-right tabular-nums text-ink">฿{money(r.excessValue)}</td>
                         </tr>

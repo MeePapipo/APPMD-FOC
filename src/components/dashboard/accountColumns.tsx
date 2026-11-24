@@ -90,7 +90,7 @@ export function Sparkline({ values, year }: { values: number[]; year: number }) 
 }
 
 /** Account verdict: annual-quota Products show items over the yearly quota; formula Products the segment KPI (status, cost/revenue vs target, the split). */
-export function QuotaCell({ row, align = "right" }: { row: AccountRow; align?: "left" | "right" }) {
+export function QuotaCell({ row, align = "right", compact = false }: { row: AccountRow; align?: "left" | "right"; /** Drawer header: status and target only; the KPI block below explains the rest. */ compact?: boolean }) {
   if (row.annual) {
     const line = annualQuotaLine(row.annual);
     if (!line) return <span className="text-xs text-muted">—</span>;
@@ -112,12 +112,26 @@ export function QuotaCell({ row, align = "right" }: { row: AccountRow; align?: "
       ? "No main-reagent revenue in the period, so no cost/revenue verdict."
       : q.status === "excluded"
         ? "This account has no segment target (Admin › Settings › excluded accounts)."
-        : `Give-away ${money(k.givenCost)} THB on ${money(k.revenue)} THB main-reagent revenue. Segment target ${money(k.targetCost)} THB, formula allowance ${money(k.allowanceCost)} THB. ` +
-          "Above target splits into Low volume (the formula itself is above the target: small batches) and Above formula (given beyond the formula: cut or document)." +
+        : `Gave away ${money(k.givenCost)} THB (FOC + Bonus) on ${money(k.revenue)} THB main-reagent revenue; the target allows ${money(k.targetCost)} THB. ` +
+          "Above formula = given beyond what the formula allows (cut it or record the reason). Low volume = small batches, so even the formula is above the target." +
+          (k.flagged ? " Priority = rated Act and large enough in a year to follow up first." : "") +
           (items ? ` ${items}.` : "");
+  const badges = (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {q.status === "none" || q.status === "excluded" ? <span className="text-xs text-muted">{q.label}</span> : <Badge tone={KPI_TONE[q.status]}>{q.label}</Badge>}
+      {k.flagged && <Badge tone="negative">Priority</Badge>}
+    </span>
+  );
+  if (compact)
+    return (
+      <span className={cn("inline-flex flex-col gap-0.5", cls)} title={title}>
+        {badges}
+        {k.targetPct !== null && q.status !== "none" && q.status !== "excluded" && <span className="text-[11px] tabular-nums text-muted">target {k.targetPct}%</span>}
+      </span>
+    );
   return (
     <span className={cn("inline-flex flex-col gap-0.5", cls)} title={title}>
-      {q.status === "none" || q.status === "excluded" ? <span className="text-xs text-muted">{q.label}</span> : <Badge tone={KPI_TONE[q.status]}>{q.label}</Badge>}
+      {badges}
       {q.line && (
         <span className="text-[11px] tabular-nums text-muted">
           <span className={cn(q.status === "act" && "font-semibold text-negative")}>{q.line}</span>
@@ -134,9 +148,9 @@ export function FocOnlyCell({ row }: { row: AccountRow }) {
   const { focStandaloneCost, focFlagged } = row.net;
   if (focStandaloneCost <= 0) return <span className="text-xs text-muted">—</span>;
   return (
-    <span className="inline-flex items-center gap-2" title="Stand-alone FOC: given with no reagent sold alongside it (includes main reagent given free, e.g. to compensate for a breakdown)">
+    <span className="inline-flex items-center gap-2" title="FOC with no sale: free goods given without a reagent bill alongside (includes main reagent given free, e.g. to compensate for a breakdown). Over limit = past the amount set in Admin › Settings.">
       <span className="tabular-nums">{money(focStandaloneCost)}</span>
-      {focFlagged && <Badge tone="warning">Flag</Badge>}
+      {focFlagged && <Badge tone="warning">Over limit</Badge>}
     </span>
   );
 }
@@ -158,8 +172,8 @@ export const ACCOUNT_COLUMNS: AccountColumn[] = [
   { key: "revenue", label: "Revenue", align: "right", sortValue: (r) => r.revenue, hint: "Small arrow: change against the same months of the previous year (hover for that figure)", cell: (r) => <WithDelta value={<span className="tabular-nums">{money(r.revenue)}</span>} delta={revenueDelta(r)} /> },
   { key: "totalCost", label: "FOC+Bonus cost", align: "right", sortValue: (r) => r.totalCost, hint: "Small arrow: change against the same months of the previous year; red = more cost, green = less", cell: (r) => <WithDelta value={<span className="tabular-nums">{money(r.totalCost)}</span>} delta={costDelta(r)} /> },
   { key: "ratio", label: "Cost/revenue", align: "right", sortValue: (r) => r.ratio, hint: "Small arrow: move in percentage points against the same months of the previous year", cell: (r) => <WithDelta value={<RatioBadge ratio={r.ratio} />} delta={ratioDelta(r)} /> },
-  { key: "quota", label: "KPI", align: "right", sortValue: quotaSortValue, hint: "Give-away cost (FOC + Bonus) as % of main-reagent revenue, against the segment target (Admin › Settings). On target / Watch (up to 1.5× target) / Act. The part above target splits into Low volume (the formula itself gives more than the target: small batches) and Above formula (given beyond the formula). Item-level detail is in the account drawer.", cell: (r) => <QuotaCell row={r} /> },
-  { key: "focOnly", label: "FOC only", align: "right", sortValue: (r) => r.net?.focStandaloneCost ?? 0, hint: "Stand-alone FOC cost (THB): given with no reagent sold alongside it, carries VAT. Includes main reagent given free (e.g. compensation for a breakdown)", cell: (r) => <FocOnlyCell row={r} /> },
+  { key: "quota", label: "KPI", align: "right", sortValue: quotaSortValue, hint: "Give-away (FOC + Bonus, at cost) as % of main-reagent revenue, against the target for the account's segment (Admin › Settings). On target = at or under it; Watch = over it, up to the warning multiple; Act = more than that. Priority = Act and large enough in a year to follow up first. Above formula = given beyond what the formula allows; Low volume = small batches, so even the formula is above the target. ", cell: (r) => <QuotaCell row={r} /> },
+  { key: "focOnly", label: "FOC, no sale", align: "right", sortValue: (r) => r.net?.focStandaloneCost ?? 0, hint: "FOC with no sale (THB): free goods given without a reagent bill alongside; carries VAT. Includes main reagent given free (e.g. compensation for a breakdown). Over limit = past the amount set in Admin › Settings.", cell: (r) => <FocOnlyCell row={r} /> },
   { key: "trend", label: "Monthly cost", hint: "FOC+Bonus cost, Jan to Dec of the selected year", cell: (r, { year }) => <Sparkline values={r.monthlyCost} year={year} /> },
 ];
 

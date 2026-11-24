@@ -56,8 +56,8 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
  * picker is a dropdown of the real names in the current scope, not free text:
  * names in this source data are inconsistently spelled ("HOSP." vs
  * "HOSPITAL", typos), so typing to search is unreliable. `view` adds the
- * controls that only make sense there: Top 10, the measure toggle and the
- * over-quota filter on Accounts, the >20% filter on Overview. All state lives
+ * controls that only make sense there: Top 10 and the
+ * Priority / Over limit filter on Accounts (the quantity/cost toggle lives in the account drawer), the >20% filter on Overview. All state lives
  * in the URL so a view is bookmarkable. */
 export function ActualsFilters({
   view,
@@ -116,7 +116,6 @@ export function ActualsFilters({
   const chips = teamChips(teamChoices);
   // A Team that has no rows under this Product is ignored by the server, so it must not look selected here.
   const team = chips.some((t) => t.value === get("ateam")) ? get("ateam") : "";
-  const measure = get("m") === "cost" ? "cost" : "qty";
 
   return (
     <div className={cn("mb-6 space-y-3 transition-opacity", pending && "opacity-60")} aria-busy={pending}>
@@ -187,30 +186,15 @@ export function ActualsFilters({
 
         <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
           {view === "accounts" && (
-            <div role="group" aria-label="Measure" className="inline-flex overflow-hidden rounded-lg border border-line-strong text-sm">
-              {([["qty", "FOC+Bonus qty"], ["cost", "Cost (THB)"]] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={measure === value}
-                  onClick={() => setParam("m", value === "qty" ? "" : value)}
-                  className={cn("px-3 py-1.5", measure === value ? "bg-brand text-white" : "bg-surface text-ink hover:bg-canvas")}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          {view === "accounts" && (
             <label className="flex items-center gap-2 text-sm text-ink">
               <input
                 type="checkbox"
-                aria-label={annual ? "Accounts with an item over its yearly quota only" : "Flagged accounts only: over quota or stand-alone FOC past its threshold"}
+                aria-label={annual ? "Accounts with an item over its yearly quota only" : "Only accounts marked Priority or Over limit"}
                 checked={get("sig") === "1"}
                 onChange={(e) => setParam("sig", e.target.checked ? "1" : "")}
                 className="h-4 w-4 rounded border-line-strong accent-brand"
               />
-              {annual ? "Over Quota only" : "Flagged only"}
+              {annual ? "Over Quota only" : "Priority or Over limit only"}
             </label>
           )}
           {view === "accounts" && (
