@@ -20,7 +20,7 @@ describe("account quota helpers", () => {
   });
   it("summarises the KPI: status, cost/revenue vs target, the split", () => {
     expect(kpiSummary(null)).toBeNull();
-    expect(kpiSummary(kpi(860_000, 250_000))).toEqual({ status: "act", label: "Act", line: "86% vs 20% target", split: "Above formula 610K · Low volume 50K" });
+    expect(kpiSummary(kpi(860_000, 250_000))).toEqual({ status: "act", label: "Act", line: "86% vs 20% target", split: "Over Quota 610K · Low volume 50K" });
     expect(kpiSummary(kpi(150_000, 100_000))).toMatchObject({ status: "on", split: null });
     expect(kpiSummary(kpi(100, 0, 0))).toMatchObject({ status: "none", line: null });
   });

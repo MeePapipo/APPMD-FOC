@@ -113,7 +113,7 @@ export function QuotaCell({ row, align = "right", compact = false }: { row: Acco
       : q.status === "excluded"
         ? "This account has no segment target (Admin › Settings › excluded accounts)."
         : `Gave away ${money(k.givenCost)} THB (FOC + Bonus) on ${money(k.revenue)} THB main-reagent revenue; the target allows ${money(k.targetCost)} THB. ` +
-          "Above formula = given beyond what the formula allows (cut it or record the reason). Low volume = small batches, so even the formula is above the target." +
+          "Over Quota = given beyond the quota the formula allows (cut it or record the reason). Low volume = small batches, so even the quota is above the target." +
           (k.flagged ? " Priority = rated Act and large enough in a year to follow up first." : "") +
           (items ? ` ${items}.` : "");
   const badges = (
@@ -172,7 +172,7 @@ export const ACCOUNT_COLUMNS: AccountColumn[] = [
   { key: "revenue", label: "Revenue", align: "right", sortValue: (r) => r.revenue, hint: "Small arrow: change against the same months of the previous year (hover for that figure)", cell: (r) => <WithDelta value={<span className="tabular-nums">{money(r.revenue)}</span>} delta={revenueDelta(r)} /> },
   { key: "totalCost", label: "FOC+Bonus cost", align: "right", sortValue: (r) => r.totalCost, hint: "Small arrow: change against the same months of the previous year; red = more cost, green = less", cell: (r) => <WithDelta value={<span className="tabular-nums">{money(r.totalCost)}</span>} delta={costDelta(r)} /> },
   { key: "ratio", label: "Cost/revenue", align: "right", sortValue: (r) => r.ratio, hint: "Small arrow: move in percentage points against the same months of the previous year", cell: (r) => <WithDelta value={<RatioBadge ratio={r.ratio} />} delta={ratioDelta(r)} /> },
-  { key: "quota", label: "KPI", align: "right", sortValue: quotaSortValue, hint: "Give-away (FOC + Bonus, at cost) as % of main-reagent revenue, against the target for the account's segment (Admin › Settings). On target = at or under it; Watch = over it, up to the warning multiple; Act = more than that. Priority = Act and large enough in a year to follow up first. Above formula = given beyond what the formula allows; Low volume = small batches, so even the formula is above the target. ", cell: (r) => <QuotaCell row={r} /> },
+  { key: "quota", label: "KPI", align: "right", sortValue: quotaSortValue, hint: "Give-away (FOC + Bonus, at cost) as % of main-reagent revenue, against the target for the account's segment (Admin › Settings). On target = at or under it; Watch = over it, up to the warning multiple; Act = more than that. Priority = Act and large enough in a year to follow up first. Over Quota = given beyond the quota the formula allows; Low volume = small batches, so even the quota is above the target. ", cell: (r) => <QuotaCell row={r} /> },
   { key: "focOnly", label: "FOC, no sale", align: "right", sortValue: (r) => r.net?.focStandaloneCost ?? 0, hint: "FOC with no sale (THB): free goods given without a reagent bill alongside; carries VAT. Includes main reagent given free (e.g. compensation for a breakdown). Over limit = past the amount set in Admin › Settings.", cell: (r) => <FocOnlyCell row={r} /> },
   { key: "trend", label: "Monthly cost", hint: "FOC+Bonus cost, Jan to Dec of the selected year", cell: (r, { year }) => <Sparkline values={r.monthlyCost} year={year} /> },
 ];

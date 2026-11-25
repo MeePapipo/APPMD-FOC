@@ -61,19 +61,19 @@ function givenFor(y: YearQuotaRow, split: Split): number {
 const BAND_TEXT = { green: "text-positive", amber: "text-warning", red: "text-negative" } as const;
 
 function VsQuota({ row, split, annual }: { row: YearQuotaRow | undefined; split: Split; annual: boolean }) {
-  if (!row) return <span className="text-xs text-muted">{annual ? "No quota" : "Not in the formula"}</span>;
+  if (!row) return <span className="text-xs text-muted">{annual ? "No quota" : "Not in the quota"}</span>;
   const given = givenFor(row, split);
   const diff = given - row.quota;
   const pct = row.quota > 0 ? (given / row.quota) * 100 : null;
   const status = row.significant ? "Over Quota" : row.warning ? "Warning" : row.free > row.quota ? "Over" : "Within";
-  // Formula Products call the red state "Above formula", the same words as the KPI block above the table.
+  // Formula Products call the red state "Over Quota", the same words as the KPI block above the table.
   return (
     <span className="inline-flex flex-col items-end gap-0.5 whitespace-nowrap tabular-nums">
       <span className={cn("text-sm font-semibold", annual && pct !== null ? BAND_TEXT[quotaBand(pct)] : "text-ink")}>
-        {pct === null ? (annual ? "no quota" : "not in formula") : `${Math.round(pct)}%`}{" "}
+        {pct === null ? (annual ? "no quota" : "not in quota") : `${Math.round(pct)}%`}{" "}
         <span className={cn("text-xs font-medium", diff > 0 ? "text-negative" : "text-positive")}>({signed(diff)})</span>
       </span>
-      {status === "Over Quota" && <Badge tone="negative">{annual ? "Over Quota" : "Above formula"}</Badge>}
+      {status === "Over Quota" && <Badge tone="negative">Over Quota</Badge>}
       {status === "Warning" && <Badge tone="warning">Warning</Badge>}
       {status === "Over" && <Badge tone="warning">Over</Badge>}
       {status === "Within" && <Badge tone="positive">Within</Badge>}
@@ -84,7 +84,7 @@ function VsQuota({ row, split, annual }: { row: YearQuotaRow | undefined; split:
 const quotaHint = (year: number, annual = false) =>
   annual
     ? `Quota ${year}: the yearly quota set in Tableau (Quota(Year)), in units. % = FOC + Bonus given in the year / quota.`
-    : `Formula ${year}: what the formula allows this account for the year, worked out from the reagents it bought (in units).`;
+    : `Quota ${year}: what the formula allows this account for the year, worked out from the reagents it bought (in units).`;
 
 /**
  * The expanded body of an Accounts-view row: product x Jan..Dec for one year.
@@ -152,7 +152,7 @@ export function AccountMatrixPanel({
   const net = annual ? undefined : data.entitlement.net;
   const unit = measure === "qty" ? "units" : "THB";
   // Annual-quota Products have a real yearly quota from Tableau; formula Products an allowance from the formula.
-  const word = annual ? "Quota" : "Formula";
+  const word = "Quota";
 
   return (
     <div className="px-1 pb-4 pt-3">
@@ -367,12 +367,12 @@ function KpiStrip({ kpi, net, period }: { kpi: KpiVerdict; net: NetSummary; peri
           <p className="text-xs font-medium text-ink">Why it is over the target</p>
           <ul className="mt-1 space-y-1 text-xs text-ink">
             <li>
-              <strong className={cn(kpi.aboveFormula >= 1000 && "text-negative")}>Above formula: {kpi.aboveFormula >= 1000 ? `${compactThb(kpi.aboveFormula)} THB` : "none"}</strong>
-              <span className="text-muted"> — given beyond what the formula allows for the reagents bought. Cut it, or record the reason.</span>
+              <strong className={cn(kpi.aboveFormula >= 1000 && "text-negative")}>Over Quota: {kpi.aboveFormula >= 1000 ? `${compactThb(kpi.aboveFormula)} THB` : "none"}</strong>
+              <span className="text-muted"> — given beyond the quota the formula allows for the reagents bought. Cut it, or record the reason.</span>
             </li>
             <li>
               <strong>Low volume: {kpi.lowVolume >= 1000 ? `${compactThb(kpi.lowVolume)} THB` : "none"}</strong>
-              <span className="text-muted"> — the lab runs small batches, so even the formula gives more than the target. Plan volume with the lab.</span>
+              <span className="text-muted"> — the lab runs small batches, so even the quota gives more than the target. Plan volume with the lab.</span>
             </li>
           </ul>
         </div>

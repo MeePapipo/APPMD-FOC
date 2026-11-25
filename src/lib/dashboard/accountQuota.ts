@@ -40,7 +40,7 @@ export function kpiSummary(k: KpiVerdict | null): { status: KpiStatus; label: st
   const line =
     k.status === "none" ? null : k.costPct === null || k.targetPct === null ? null : `${pct1(k.costPct)} vs ${pct1(k.targetPct)} target`;
   // Crumbs under 1,000 THB are left out of the split line.
-  const parts = [k.aboveFormula >= 1000 && `Above formula ${compactThb(k.aboveFormula)}`, k.lowVolume >= 1000 && `Low volume ${compactThb(k.lowVolume)}`].filter(Boolean);
+  const parts = [k.aboveFormula >= 1000 && `Over Quota ${compactThb(k.aboveFormula)}`, k.lowVolume >= 1000 && `Low volume ${compactThb(k.lowVolume)}`].filter(Boolean);
   return { status: k.status, label: KPI_STATUS_LABEL[k.status], line, split: k.status === "watch" || k.status === "act" ? parts.join(" · ") || null : null };
 }
 

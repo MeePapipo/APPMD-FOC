@@ -50,8 +50,8 @@ export function AlertsView({
       <Card className="p-4">
         <h2 className="mb-1 text-sm font-semibold text-ink">Accounts to act on</h2>
         <p className="mb-3 text-xs text-muted">
-          Accounts rated Act: they gave away (FOC + Bonus, at cost) more than the warning multiple of their segment&apos;s target. Priority accounts come first, then the biggest Above formula.
-          <br />Above formula = given beyond what the formula allows; cut it or record the reason. Low volume = small batches, so even the formula is above the target; plan volume with the lab.
+          Accounts rated Act: they gave away (FOC + Bonus, at cost) more than the warning multiple of their segment&apos;s target. Priority accounts come first, then the biggest Over Quota.
+          <br />Over Quota = given beyond the quota the formula allows; cut it or record the reason. Low volume = small batches, so even the quota is above the target; plan volume with the lab.
           Priority = large enough in a year (Admin › Settings) to follow up first. The items listed are for information: reps may swap one item for another.
         </p>
         {act.length === 0 ? (
@@ -73,7 +73,7 @@ export function AlertsView({
                     </span>
                   </div>
                   <p className="mt-1 text-xs tabular-nums text-muted">
-                    Gave away {pct(r.costPct)} of revenue, target {pct(r.targetPct)} · Above formula {money(r.aboveFormula)} · Low volume {money(r.lowVolume)}
+                    Gave away {pct(r.costPct)} of revenue, target {pct(r.targetPct)} · Over Quota {money(r.aboveFormula)} · Low volume {money(r.lowVolume)}
                   </p>
                   {r.topItems.length > 0 && (
                     <p className="mt-1 text-xs text-muted">{r.topItems.map((i) => `${i.productName} (+${i.over.toLocaleString()})`).join(" · ")}</p>
@@ -89,9 +89,9 @@ export function AlertsView({
                     <th scope="col" className="px-3 py-2 text-right">Revenue</th>
                     <th scope="col" className="px-3 py-2 text-right">FOC+Bonus cost</th>
                     <th scope="col" className="px-3 py-2 text-right">Gave away (% of revenue) vs target</th>
-                    <th scope="col" className="px-3 py-2 text-right">Above formula</th>
+                    <th scope="col" className="px-3 py-2 text-right">Over Quota</th>
                     <th scope="col" className="px-3 py-2 text-right">Low volume</th>
-                    <th scope="col" className="px-3 py-2">Items above formula</th>
+                    <th scope="col" className="px-3 py-2">Items over quota</th>
                   </tr>
                 </thead>
                 <tbody>
