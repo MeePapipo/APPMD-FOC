@@ -28,7 +28,9 @@ export interface AllowanceInfo {
   hasHistory: boolean; // false when the account has no rows in the import at all
   /** Reagent bills in the year (this order counts as one): going over quota by up to this many is only a warning. */
   grace: number;
-  lines: Record<string, { given: number; entitled: number; remaining: number }>;
+  lines: Record<string, { given: number; entitled: number; remaining: number; byRoom?: { "6800": number; "5800": number; "4800": number; unassigned: number } }>;
+  /** Instruments behind each model when the account runs both (quota split by room), else null/absent. */
+  rooms?: { "6800": string; "5800": string } | null;
 }
 
 export interface TpbUsed {

@@ -4,6 +4,7 @@ import type { AdjustedLine, AllowanceInfo } from "@/lib/calc/preview";
 import { Badge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { ROW_HOVER } from "@/lib/hoverStyles";
+import { RoomQuotaNote } from "@/components/dashboard/RoomQuota";
 
 const n = (x: number) => x.toLocaleString();
 
@@ -42,6 +43,7 @@ export function AllowancePanel({ allowance, lines }: {
           ? `Actual FOC+Bonus comes from Tableau billing for ${allowance.year ?? "the latest year"}, up to ${allowance.asOf ?? "the last import"}; orders not billed yet are not counted.`
           : `This account has no give-away in ${allowance.year ?? "the latest year"} in the import, so the allowance is based on this order alone.`}{" "}
         The quota is what {allowance.year ? `${allowance.year}’s` : "that year’s"} reagent sales earn, and includes this order.
+        {allowance.rooms && ` This account runs a cobas 6800/8800 (${allowance.rooms["6800"]}) and a cobas 5800 (${allowance.rooms["5800"]}): under each quota, "68" and "58" are what each one earns from the tests it ran in eLP.`}
       </p>
       {overCount > 0 ? (
         <p role="status" className="mt-2 rounded-lg bg-negative-tint px-3 py-2 text-sm text-negative">
@@ -68,11 +70,11 @@ export function AllowancePanel({ allowance, lines }: {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ line, given, entitled, remaining, pastQuota, level }) => (
+            {rows.map(({ line, given, entitled, remaining, pastQuota, level, byRoom }) => (
               <tr key={line.materialNo} className={cn("border-b border-line/60", ROW_HOVER)}>
                 <td className="py-2 pr-3 text-ink">{line.description}</td>
                 <td className="py-2 pr-3 text-right text-muted">{n(given)}</td>
-                <td className="py-2 pr-3 text-right text-muted">{n(entitled)}</td>
+                <td className="py-2 pr-3 text-right text-muted">{n(entitled)}<RoomQuotaNote q={byRoom} labels={allowance.rooms} /></td>
                 <td className={cn("py-2 pr-3 text-right font-medium", remaining < 0 ? "text-negative" : "text-ink")}>{n(remaining)}</td>
                 <td className="py-2 pr-3 text-right font-medium text-ink">{n(line.finalQty)}</td>
                 <td className={cn("py-2 pr-3 text-right font-medium", remaining - line.finalQty < 0 ? "text-negative" : "text-ink")}>{n(remaining - line.finalQty)}</td>

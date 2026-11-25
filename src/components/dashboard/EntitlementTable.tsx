@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import { Badge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { ROW_HOVER } from "@/lib/hoverStyles";
+import { RoomQuotaNote, type RoomLabels, type RoomQuotaValue } from "./RoomQuota";
 
 type EntitlementRow = {
   materialNo: string;
@@ -21,6 +22,7 @@ type EntitlementRow = {
   bucket: "over" | "within" | "noRule" | "reagent" | "wrongPlatform" | "additional";
   significant?: boolean; // critical: over quota beyond +1 per bill or the admin's % threshold
   severity?: "critical" | "warning" | null; // warning: over, but within +1 per bill
+  byRoom?: RoomQuotaValue; // quota per instrument model, when the account runs both
 };
 
 type Entitlement = {
@@ -29,6 +31,7 @@ type Entitlement = {
   rows: EntitlementRow[];
   totals: { overCost: number; withinCost: number; noRuleCost: number; reagentFreeCost: number; wrongPlatformCost: number; additionalCost: number; significantCount: number; significantCost: number; warningCount: number };
   bills?: number | null;
+  rooms?: RoomLabels | null;
 };
 
 const money = (n: number) => `${Math.round(n).toLocaleString()}`;
@@ -118,6 +121,11 @@ export function EntitlementTable({ entitlement, period = null }: { entitlement: 
         </p>
       )}
 
+      {entitlement.rooms && (
+        <p className="mb-3 text-xs text-muted">
+          Two instrument models in eLP: the quota is worked out per model from the tests each one ran — cobas 6800/8800 ({entitlement.rooms["6800"]}) shown as &quot;68&quot;, cobas 5800 ({entitlement.rooms["5800"]}) as &quot;58&quot; — then added up. What was given is billed to the account as a whole, so it is compared with the total.
+        </p>
+      )}
       <div className="overflow-x-auto rounded-lg border border-line">
         <table className="w-full min-w-[720px] text-sm">
           <thead className="text-xs text-muted">
@@ -189,7 +197,7 @@ export function EntitlementTable({ entitlement, period = null }: { entitlement: 
                               </span>
                             )}
                           </td>
-                          <td className="py-2 pr-3 text-right tabular-nums text-muted">{hasQuota ? r.expected.toLocaleString() : "—"}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums text-muted">{hasQuota ? r.expected.toLocaleString() : "—"}{hasQuota && <RoomQuotaNote q={r.byRoom} labels={entitlement.rooms} />}</td>
                           <td className="py-2 pr-3 text-right tabular-nums text-muted">{r.focQty.toLocaleString()}</td>
                           <td className="py-2 pr-3 text-right tabular-nums text-muted">{r.bonusQty.toLocaleString()}</td>
                           <td className="py-2 pr-3 text-right tabular-nums font-medium text-ink">{r.free.toLocaleString()}</td>

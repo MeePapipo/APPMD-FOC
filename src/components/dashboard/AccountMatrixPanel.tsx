@@ -20,12 +20,13 @@ import type { NetSummary } from "@/lib/dashboard/entitlement";
 import { DEFAULT_ITEM_GROUPS } from "@/lib/dashboard/itemGroups";
 import { KPI_TONE, annualYearSummary, compactThb, kpiSummary } from "@/lib/dashboard/accountQuota";
 import type { KpiVerdict } from "@/lib/dashboard/segmentKpi";
+import { RoomQuotaNote, type RoomLabels, type RoomQuotaValue } from "./RoomQuota";
 
-type YearQuotaRow = { quota: number; free: number; focQty: number; bonusQty: number; significant: boolean; warning?: boolean };
+type YearQuotaRow = { quota: number; free: number; focQty: number; bonusQty: number; significant: boolean; warning?: boolean; byRoom?: RoomQuotaValue };
 
 type Loaded = {
   matrix: AccountMatrix;
-  entitlement: { rows: EntitlementLite[]; net?: NetSummary };
+  entitlement: { rows: EntitlementLite[]; net?: NetSummary; rooms?: RoomLabels | null };
   /** Quota earned in the shown year and what was given in it, per item with a quota rule. */
   yearQuota: Record<string, YearQuotaRow>;
   quotaMode?: "formula" | "annual";
@@ -150,6 +151,7 @@ export function AccountMatrixPanel({
     new Set(matrix.rows.map((r) => r.itemGroup).filter(Boolean)).size > 1;
   const annual = (data.quotaMode ?? quotaMode) === "annual";
   const net = annual ? undefined : data.entitlement.net;
+  const rooms = annual ? null : data.entitlement.rooms ?? null;
   const unit = measure === "qty" ? "units" : "THB";
   // Annual-quota Products have a real yearly quota from Tableau; formula Products an allowance from the formula.
   const word = "Quota";
@@ -185,7 +187,7 @@ export function AccountMatrixPanel({
             </button>
           ))}
         </div>
-        <span className="text-xs text-muted">{matrix.year} by month, {unit}. {word} and vs {word} are always in units and cover {matrix.year} only. Hover a figure for its FOC/Bonus split.</span>
+        <span className="text-xs text-muted">{matrix.year} by month, {unit}. {word} and vs {word} are always in units and cover {matrix.year} only. Hover a figure for its FOC/Bonus split.{rooms && ` Two instrument models: under each quota, "68" is what the cobas 6800/8800 (${rooms["6800"]}) earns and "58" the cobas 5800 (${rooms["5800"]}), from the tests each ran in eLP; given is compared with the total.`}</span>
         <div className="ml-auto flex flex-wrap items-start gap-2">
           <DownloadButton href={`/api/dashboard/account/export?${query}&format=csv`} label="CSV"><Download className="h-4 w-4" aria-hidden="true" /></DownloadButton>
           <DownloadButton href={`/api/dashboard/account/export?${query}&format=pdf`} label="PDF"><Download className="h-4 w-4" aria-hidden="true" /></DownloadButton>
@@ -212,6 +214,7 @@ export function AccountMatrixPanel({
                     </div>
                     <VsQuota row={e} split={split} annual={annual} />
                   </div>
+                  {e?.byRoom && <RoomQuotaNote q={e.byRoom} labels={rooms} className="mt-1 block text-xs text-muted" />}
                   <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
                     <CardStat label="Prior year" value={fmt(value(r.prior)) || "0"} title={splitTitle(r.prior)} />
                     <CardStat label={`${word} ${matrix.year}`} value={e ? e.quota.toLocaleString() : "—"} title={quotaHint(matrix.year, annual)} strong />
@@ -267,7 +270,7 @@ export function AccountMatrixPanel({
                       </th>
                       {showGroup && <td className="max-w-32 truncate px-2 py-2 text-xs text-muted" title={r.itemGroup ?? undefined}>{r.itemGroup ?? "—"}</td>}
                       <td className="px-2 py-2 text-right tabular-nums text-muted" title={splitTitle(r.prior)}>{fmt(value(r.prior))}</td>
-                      <td className="bg-brand-tint/30 px-2 py-2 text-right text-sm font-semibold tabular-nums text-ink">{e ? e.quota.toLocaleString() : "—"}</td>
+                      <td className="bg-brand-tint/30 px-2 py-2 text-right text-sm font-semibold tabular-nums text-ink">{e ? e.quota.toLocaleString() : "—"}<RoomQuotaNote q={e?.byRoom} labels={rooms} /></td>
                       {r.months.map((c, i) => (
                         <td key={i} className={cn("px-1.5 py-2 text-right text-xs tabular-nums text-muted", i === 0 && "border-l border-line")} title={value(c) !== 0 ? splitTitle(c) : undefined}>{fmt(value(c))}</td>
                       ))}

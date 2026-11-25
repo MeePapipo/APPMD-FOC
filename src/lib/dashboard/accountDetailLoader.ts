@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { loadEngineData } from "@/lib/calc/service";
 import { computeEntitlement } from "./entitlement";
+import { loadRoomSplits } from "./roomSplit";
 import type { EntitlementLite } from "./focExports";
 import { accountNumberFromName, buildGot, reagentBillMonths, recentFromPeriod } from "./accountGiven";
 import { loadDataThrough } from "./dataThrough";
@@ -11,7 +12,11 @@ import { annualItems } from "./annualQuota";
 import { accountKpi, dominantValue, loadKpiContext } from "./segmentKpiContext";
 
 /** One reagent-consumable item for one calendar year: the quota earned in the year and what was given in it (units). */
-export type YearQuota = { quota: number; free: number; focQty: number; bonusQty: number; significant: boolean; warning?: boolean };
+export type YearQuota = {
+  quota: number; free: number; focQty: number; bonusQty: number; significant: boolean; warning?: boolean;
+  /** Quota per instrument model when the account runs both (eLP); see RoomSplit. */
+  byRoom?: { "6800": number; "5800": number; "4800": number; unassigned: number };
+};
 
 /** The year view as the lite rows the CSV/PDF builders and the matrix panel read. */
 export function yearEntitlementLite(yq: Record<string, YearQuota>): (EntitlementLite & { focQty: number; bonusQty: number })[] {
@@ -65,18 +70,20 @@ export async function loadAccountDetail(name: string, itemGroups: string[] | nul
     ? await prisma.account.findUnique({ where: { accountNumber: accountNo }, select: { id: true } })
     : null;
 
-  const [{ assays, items, tpbInput, tpbDetail }, additionalItems, alert, through] = await Promise.all([
+  const [{ assays, items, tpbInput, tpbDetail }, additionalItems, alert, through, roomSplits] = await Promise.all([
     loadEngineData(accountRecord?.id),
     prisma.additionalFocItem.findMany({ where: { active: true }, select: { materialNo: true } }),
     loadAlertThresholds(),
     loadDataThrough(),
+    accountRecord ? loadRoomSplits(accountRecord.id) : Promise.resolve(new Map()),
   ]);
+  const rooms = (accountRecord && roomSplits.get(accountRecord.id)) || null;
   const additionalMats = new Set(additionalItems.map((i) => i.materialNo));
   // Annual-quota Products have no formula: an empty entitlement keeps the response shape without
   // scoring their items against rules that do not apply to them.
   const entitlement = annualMode
     ? computeEntitlement(new Map(), assays, items, additionalMats, tpbInput, alert)
-    : computeEntitlement(buildGot(allRows.filter((r) => inItemGroups(r.category, null)), recentFromPeriod(through.latest)), assays, items, additionalMats, tpbInput, alert, reagentBillMonths(allRows));
+    : computeEntitlement(buildGot(allRows.filter((r) => inItemGroups(r.category, null)), recentFromPeriod(through.latest)), assays, items, additionalMats, tpbInput, alert, reagentBillMonths(allRows), rooms);
 
   // Everything below works on one calendar year at a time: the quota is what that year's reagent sales earn
   // (rounded once on the year's total, with the account's own TPB) and "given" is what went out in that year,
@@ -91,7 +98,7 @@ export async function loadAccountDetail(name: string, itemGroups: string[] | nul
     const inYear = (r: { year: number }) => year === null || r.year === year;
     return computeEntitlement(
       buildGot(defaultRows.filter(inYear), year === null ? recentFromPeriod(through.latest) : undefined),
-      assays, items, additionalMats, tpbInput, alert, reagentBillMonths(allRows.filter(inYear)),
+      assays, items, additionalMats, tpbInput, alert, reagentBillMonths(allRows.filter(inYear)), rooms,
     );
   };
 
@@ -116,7 +123,7 @@ export async function loadAccountDetail(name: string, itemGroups: string[] | nul
     const out: Record<string, YearQuota> = {};
     for (const row of entitlementForYear(year).rows) {
       if (row.bucket !== "over" && row.bucket !== "within") continue; // only items with a quota rule
-      out[row.materialNo] = { quota: row.expected, free: row.free, focQty: row.focQty, bonusQty: row.bonusQty, significant: row.significant, warning: row.severity === "warning" };
+      out[row.materialNo] = { quota: row.expected, free: row.free, focQty: row.focQty, bonusQty: row.bonusQty, significant: row.significant, warning: row.severity === "warning", ...(row.byRoom ? { byRoom: row.byRoom } : {}) };
     }
     // An item with a rule that earned and was given nothing this year (e.g. given only last year) still has a quota of 0.
     for (const mat of ruleMats) if (!out[mat]) out[mat] = { quota: 0, free: 0, focQty: 0, bonusQty: 0, significant: false, warning: false };
@@ -133,6 +140,8 @@ export async function loadAccountDetail(name: string, itemGroups: string[] | nul
     /** Every year the account has rows in, whatever the Item Group filter. */
     years: [...new Set(allRows.map((r) => r.year))].sort((a, b) => b - a),
     entitlement,
+    /** Instruments behind each model when the quota is split by room, else null. */
+    rooms: rooms?.labels ?? null,
     quotaMode: (annualMode ? "annual" : "formula") as "annual" | "formula",
     yearQuotaFor,
     entitlementForYear,

@@ -199,9 +199,10 @@ function evaluate658(
   assays: AssayLite[],
   items: ItemLite[],
   tpbInput: TpbTableInput,
+  testsOverride?: Record<string, number>,
 ): SystemExpectation {
   const assayByMat = firstAssayByMaterial(assays, system);
-  const tests = testsFromSelling(got, assayByMat);
+  const tests = testsOverride ?? testsFromSelling(got, assayByMat);
   const sysAssays = assays.filter((a) => a.system === system);
   const groups = groupsFor(system, sysAssays);
   const tpbTable = buildTpbTable(tpbInput);
@@ -264,6 +265,19 @@ function evaluate4800(got: Map<string, MaterialGiven>, assays: AssayLite[], item
   return { tests, batches: {}, expected };
 }
 
+/**
+ * An account that runs both a cobas 6800/8800 and a cobas 5800 (seen in eLP). `share` is each assay's
+ * fraction of samples run on each model in the eLP window; `labels` names the instruments behind each model
+ * ("SN2145"). Built by roomSplit.ts; absent for single-model accounts and accounts with no eLP usage.
+ */
+export type RoomSplit = {
+  share: Record<string, { "6800": number; "5800": number }>;
+  labels: { "6800": string; "5800": string };
+};
+
+/** Quota of one item per instrument model ("room"); `unassigned` = from assays eLP has no usage for. */
+export type RoomQuota = { "6800": number; "5800": number; "4800": number; unassigned: number };
+
 export type EntitlementRow = {
   materialNo: string;
   productName: string;
@@ -303,6 +317,8 @@ export type EntitlementRow = {
    * used when the bill count is unknown. `significant` is true exactly when this is "critical". Null = not over.
    */
   severity: "critical" | "warning" | null;
+  /** Present when the account's quota was split by instrument model (RoomSplit): the part each one earns. Sums to `expected`. */
+  byRoom?: RoomQuota;
 };
 
 /** Admin-tunable thresholds (AlertSettings): item-level `significant` and the account-level net rule. */
@@ -386,6 +402,8 @@ export type EntitlementResult = {
   net: NetSummary;
   /** Reagent bills the per-bill rule used; null when it was not given (percentage rule only). */
   bills: number | null;
+  /** Instrument labels when the quota was split by model, else null. */
+  rooms: RoomSplit["labels"] | null;
 };
 
 /**
@@ -401,18 +419,68 @@ export function computeEntitlement(
   tpbInput: TpbTableInput,
   alert: AlertThresholds = DEFAULT_ALERT,
   bills: number | null = null,
+  rooms: RoomSplit | null = null,
 ): EntitlementResult {
   const platformInfo = detectPlatform(got);
-  const { candidates } = platformInfo;
+  // eLP shows both models at this account: both are real, whatever the consumables suggest.
+  const candidates: Sys658[] = rooms ? ["6800", "5800"] : platformInfo.candidates;
+  if (rooms) {
+    platformInfo.candidates = candidates;
+    platformInfo.platform = platformInfo.has4800 ? "both+4800" : "both";
+    platformInfo.basis = `cobas 6800/8800 (${rooms.labels["6800"]}) and cobas 5800 (${rooms.labels["5800"]}) in eLP — each model earns from the tests it runs${platformInfo.has4800 ? " · cobas 4800 quota added separately" : ""}`;
+  }
 
-  const results658 = candidates.map((sys) => ({ sys, ...evaluate658(sys, got, assays, items, tpbInput) }));
-  // Per-material MAXIMUM across candidate systems, not the sum (the reagent
-  // volume is unsplittable) and not "pick the bigger total" (that silently
-  // dumps the losing system's own items into "no rule" — the AMNAJCHAROEN
-  // HOSPITAL bug `foc-core.js` fixed on 2026-09-29). Ported verbatim.
+  // Full test volume per assay code (6800 and 5800 share kits and codes, so either system's mapping gives it).
+  const fullTests: Record<string, number> = {};
+  for (const sys of candidates) Object.assign(fullTests, testsFromSelling(got, firstAssayByMaterial(assays, sys)));
+
   const expected658: Record<string, number> = {};
-  for (const r of results658) {
-    for (const mat in r.expected) expected658[mat] = Math.max(expected658[mat] ?? 0, r.expected[mat]);
+  const roomOf = new Map<string, RoomQuota>();
+  let results658: ({ sys: Sys658 } & SystemExpectation)[];
+  if (rooms) {
+    // Each model earns from the tests it actually runs (the assay's eLP share); the account's quota is the sum
+    // of the two. Assays eLP has no usage for keep the old rule below, on their own tests only.
+    const split: Record<Sys658, Record<string, number>> = { "6800": {}, "5800": {} };
+    const rest: Record<string, number> = {};
+    for (const [code, n] of Object.entries(fullTests)) {
+      const sh = rooms.share[code];
+      const tot = sh ? sh["6800"] + sh["5800"] : 0;
+      if (!tot) { rest[code] = n; continue; }
+      const n6 = Math.round((n * sh["6800"]) / tot);
+      if (n6 > 0) split["6800"][code] = n6;
+      if (n - n6 > 0) split["5800"][code] = n - n6;
+    }
+    results658 = (["6800", "5800"] as const).map((sys) => ({ sys, ...evaluate658(sys, got, assays, items, tpbInput, split[sys]) }));
+    for (const r of results658) {
+      for (const mat in r.expected) {
+        expected658[mat] = (expected658[mat] ?? 0) + r.expected[mat];
+        const q = roomOf.get(mat) ?? { "6800": 0, "5800": 0, "4800": 0, unassigned: 0 };
+        q[r.sys] += r.expected[mat];
+        roomOf.set(mat, q);
+      }
+    }
+    if (Object.keys(rest).length > 0) {
+      const restMax: Record<string, number> = {};
+      for (const sys of candidates) {
+        const e = evaluate658(sys, got, assays, items, tpbInput, rest).expected;
+        for (const mat in e) restMax[mat] = Math.max(restMax[mat] ?? 0, e[mat]);
+      }
+      for (const mat in restMax) {
+        expected658[mat] = (expected658[mat] ?? 0) + restMax[mat];
+        const q = roomOf.get(mat) ?? { "6800": 0, "5800": 0, "4800": 0, unassigned: 0 };
+        q.unassigned += restMax[mat];
+        roomOf.set(mat, q);
+      }
+    }
+  } else {
+    results658 = candidates.map((sys) => ({ sys, ...evaluate658(sys, got, assays, items, tpbInput) }));
+    // Per-material MAXIMUM across candidate systems, not the sum (the reagent
+    // volume is unsplittable) and not "pick the bigger total" (that silently
+    // dumps the losing system's own items into "no rule" — the AMNAJCHAROEN
+    // HOSPITAL bug `foc-core.js` fixed on 2026-09-29). Ported verbatim.
+    for (const r of results658) {
+      for (const mat in r.expected) expected658[mat] = Math.max(expected658[mat] ?? 0, r.expected[mat]);
+    }
   }
   const res48 = platformInfo.has4800 ? evaluate4800(got, assays, items) : { tests: {}, batches: {}, expected: {} };
 
@@ -504,6 +572,8 @@ export function computeEntitlement(
       significant: severity === "critical",
       severity,
     };
+    const room = roomOf.get(mat);
+    if (room) row.byRoom = { ...room, "4800": res48.expected[mat] ?? 0 };
     rows.push(row);
     if (!row.optional) {
       const unit = item?.price ?? (free ? d.freeCost / free : 0);
@@ -528,11 +598,13 @@ export function computeEntitlement(
   // batch concept there) — the UI omits the "(N batches)" suffix in that case.
   const codesSeen = new Set<string>();
   for (const r of results658) for (const c of Object.keys(r.tests)) codesSeen.add(c);
+  for (const c of Object.keys(fullTests)) codesSeen.add(c);
   for (const c of Object.keys(res48.tests)) codesSeen.add(c);
   const assayTests = [...codesSeen].sort().map((code) => {
-    const r658 = results658.find((r) => r.tests[code] > 0);
-    return { code, tests: r658?.tests[code] ?? res48.tests[code] ?? 0, batches: r658?.batches[code] ?? 0 };
+    const r658 = results658.filter((r) => r.tests[code] > 0);
+    const batches = rooms ? r658.reduce((sum, r) => sum + (r.batches[code] ?? 0), 0) : r658[0]?.batches[code] ?? 0;
+    return { code, tests: fullTests[code] ?? res48.tests[code] ?? 0, batches };
   });
 
-  return { platform: platformInfo, assayTests, rows, totals, net: netVerdict(entitledValue, bonusValue, focStandaloneCost, alert), bills };
+  return { platform: platformInfo, assayTests, rows, totals, net: netVerdict(entitledValue, bonusValue, focStandaloneCost, alert), bills, rooms: rooms?.labels ?? null };
 }

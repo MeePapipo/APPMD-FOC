@@ -3,6 +3,7 @@ import { loadEngineData, loadOwnTpbByAccount } from "@/lib/calc/service";
 import { resolveAccountTpb } from "@/lib/calc/accountTpb";
 import { accountNumberFromName, buildGot, reagentBillMonths, recentFromPeriod, type ActualForGot } from "./accountGiven";
 import { computeEntitlement, type NetSummary } from "./entitlement";
+import { loadRoomSplits } from "./roomSplit";
 import { loadAlertThresholds } from "./alertSettings";
 import { accountKpi, dominantValue, loadKpiContext } from "./segmentKpiContext";
 import type { KpiVerdict } from "./segmentKpi";
@@ -50,6 +51,7 @@ export async function computeAccountAlerts(
     loadOwnTpbByAccount(),
     prisma.account.findMany({ select: { id: true, accountNumber: true } }),
   ]);
+  const roomSplits = await loadRoomSplits();
   const additionalMats = new Set(additionalItems.map((i) => i.materialNo));
   const kpiCtx = await loadKpiContext(period.year, period.product, assays, items);
   const idByNumber = new Map(accounts.map((a) => [a.accountNumber, a.id]));
@@ -71,7 +73,7 @@ export async function computeAccountAlerts(
     const no = accountNumberFromName(name);
     const ownTpb = no ? own.ownByAccount.get(idByNumber.get(no) ?? "") : undefined;
     const tpbInput = ownTpb ? resolveAccountTpb(nationalTpb, ownTpb, own.settings).input : nationalTpb;
-    const computed = computeEntitlement(buildGot(rows, recentFrom), assays, items, additionalMats, tpbInput, alert, reagentBillMonths(rows));
+    const computed = computeEntitlement(buildGot(rows, recentFrom), assays, items, additionalMats, tpbInput, alert, reagentBillMonths(rows), roomSplits.get(idByNumber.get(no ?? "") ?? "") ?? null);
     const { totals } = computed;
     const alertItems = computed.rows
       .filter((r) => r.significant)
