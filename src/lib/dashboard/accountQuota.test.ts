@@ -38,6 +38,23 @@ describe("account quota helpers", () => {
     expect(far).toBeGreaterThan(near);
     expect(near).toBeGreaterThan(none);
   });
+  it("puts an account flagged only for FOC with no sale with the flagged ones, even without a rating", () => {
+    const focOnly = quotaSortValue({ kpi: kpi(10_000, 0), flagged: true }); // On target, FOC with no sale over its limit
+    const watch = quotaSortValue({ kpi: kpi(250_000, 0), flagged: false });
+    const focNoRevenue = quotaSortValue({ kpi: kpi(10_000, 0, 0), flagged: true });
+    expect(focOnly).toBeGreaterThan(watch);
+    expect(focNoRevenue).toBeGreaterThan(watch);
+  });
+  it("sorts excluded accounts last, however much they gave", () => {
+    const ex = kpiVerdict({ segments: [{ key: "hpv_6800_hi", label: "HPV", group: "HPV", system: "6800", revenue: 1_000_000, revenueYr: 1_000_000, targetPct: 10 }], givenCost: 500_000, allowanceCost: 100_000, warnMultiple: 1.5, minCostYr: 300_000, annualFactor: 1, excluded: true });
+    expect(quotaSortValue({ kpi: ex, flagged: false })).toBe(-1e15);
+    expect(quotaSortValue({ kpi: kpi(25_000, 0, 100_000), flagged: false })).toBeGreaterThan(-1e15);
+  });
+  it("labels revenue with nothing to measure against as No target, not no revenue", () => {
+    const noTarget = kpiVerdict({ segments: [{ key: "Other|6800", label: "Other assays", group: "Other", system: "6800", revenue: 300_000, revenueYr: 300_000, targetPct: null }], givenCost: 5_000, allowanceCost: 0, warnMultiple: 1.5, minCostYr: 300_000, annualFactor: 1 });
+    expect(kpiSummary(noTarget)).toMatchObject({ status: "none", label: "No target" });
+    expect(kpiSummary(kpi(100, 0, 0))).toMatchObject({ label: "No reagent revenue" });
+  });
 });
 
 describe("annual-quota helpers", () => {

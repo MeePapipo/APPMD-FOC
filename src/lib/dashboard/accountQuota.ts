@@ -41,7 +41,9 @@ export function kpiSummary(k: KpiVerdict | null): { status: KpiStatus; label: st
     k.status === "none" ? null : k.costPct === null || k.targetPct === null ? null : `${pct1(k.costPct)} vs ${pct1(k.targetPct)} target`;
   // Crumbs under 1,000 THB are left out of the split line.
   const parts = [k.aboveFormula >= 1000 && `Over Quota ${compactThb(k.aboveFormula)}`, k.lowVolume >= 1000 && `Low volume ${compactThb(k.lowVolume)}`].filter(Boolean);
-  return { status: k.status, label: KPI_STATUS_LABEL[k.status], line, split: k.status === "watch" || k.status === "act" ? parts.join(" · ") || null : null };
+  // "none" also covers revenue with no target and no formula allowance to measure it by; don't call that "no revenue".
+  const label = k.status === "none" && k.revenue > 0 ? "No target" : KPI_STATUS_LABEL[k.status];
+  return { status: k.status, label, line, split: k.status === "watch" || k.status === "act" ? parts.join(" · ") || null : null };
 }
 
 /** Badge tone per status. */
@@ -50,13 +52,17 @@ export const KPI_TONE: Record<KpiStatus, "positive" | "warning" | "negative" | "
 };
 
 /**
- * Sort key of the KPI column (descending = the default list order): flagged accounts first, then by how
- * far above target (given / target cost), and accounts without a verdict last.
+ * Sort key of the KPI column (descending = the default list order): flagged accounts first (KPI Priority or
+ * FOC with no sale over its limit, the same set the "Priority or Over limit only" filter keeps), then by how
+ * far above target (given / target cost). Accounts without a rating ("No segment target", no revenue or no
+ * target) sort last unless they are flagged. The ratio is capped so it can never outrank the flag.
  */
 export function quotaSortValue(r: Pick<QuotaRowLike, "kpi" | "flagged" | "annual">): number {
   if (r.annual) return annualSortValue(r.annual);
-  if (!r.kpi || r.kpi.ratio === null) return -1e15;
-  return (r.kpi.flagged ? 1e12 : 0) + r.kpi.ratio * 1e6 + r.kpi.aboveFormula / 1e6;
+  const flag = r.flagged ? 1e12 : 0;
+  const k = r.kpi;
+  if (!k || k.ratio === null || k.status === "excluded" || k.status === "none") return r.flagged ? flag : -1e15;
+  return flag + Math.min(k.ratio, 1e5) * 1e6 + Math.min(k.aboveFormula, 1e11) / 1e6;
 }
 
 type AnnualCounts = { itemsWithQuota: number; itemsOver: number; excessUnits: number };

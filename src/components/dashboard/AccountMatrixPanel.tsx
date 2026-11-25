@@ -340,7 +340,13 @@ function KpiStrip({ kpi, net, period }: { kpi: KpiVerdict; net: NetSummary; peri
             {times ? <>, <strong>{times}</strong>.</> : "."}
           </span>
         )}
-        {q.status === "none" && <span className="text-muted">No main-reagent revenue in {period}, so there is nothing to measure against.</span>}
+        {q.status === "none" && (
+          <span className="text-muted">
+            {kpi.revenue > 0
+              ? `No target and no quota for this account's assays in ${period}, so there is nothing to measure against.`
+              : `No main-reagent revenue in ${period}, so there is nothing to measure against.`}
+          </span>
+        )}
         {q.status === "excluded" && <span className="text-muted">This account has no segment target (excluded in Admin › Settings).</span>}
       </p>
       {rated && targetText(kpi) && <p className="mt-1 text-xs text-muted">{targetText(kpi)}</p>}

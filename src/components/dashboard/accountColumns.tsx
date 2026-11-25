@@ -109,7 +109,9 @@ export function QuotaCell({ row, align = "right", compact = false }: { row: Acco
   const k = row.kpi!;
   const title =
     q.status === "none"
-      ? "No main-reagent revenue in the period, so no cost/revenue verdict."
+      ? k.revenue > 0
+        ? "No target and no quota for this account's assays, so no cost/revenue verdict."
+        : "No main-reagent revenue in the period, so no cost/revenue verdict."
       : q.status === "excluded"
         ? "This account has no segment target (Admin › Settings › excluded accounts)."
         : `Gave away ${money(k.givenCost)} THB (FOC + Bonus) on ${money(k.revenue)} THB main-reagent revenue; the target allows ${money(k.targetCost)} THB. ` +

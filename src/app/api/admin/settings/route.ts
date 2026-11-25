@@ -14,6 +14,13 @@ export async function PATCH(request: Request) {
   }
   const { alert, tpb, focImport, segmentTargets } = parsed.data;
   const actor = guard.email ?? "unknown";
+
+  // Reject an unknown segment before anything is written, so a 400 never leaves half a save behind.
+  if (segmentTargets && segmentTargets.length > 0) {
+    const knownKeys = new Set([...DEFAULT_SEGMENT_TARGETS.map((t) => t.key), ...(await prisma.segmentTarget.findMany({ select: { key: true } })).map((t) => t.key)]);
+    const unknown = segmentTargets.find((e) => !knownKeys.has(e.key));
+    if (unknown) return Response.json({ error: `Unknown segment ${unknown.key}` }, { status: 400 });
+  }
   const audit: { entity: string; before: unknown; after: unknown }[] = [];
 
   if (alert && Object.keys(alert).length > 0) {
