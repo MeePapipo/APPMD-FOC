@@ -8,7 +8,7 @@ describe.skipIf(!findThaiFont())("PDF with empty sections", () => {
     const doc: SubmissionDoc = {
       id: "s", accountNumber: "1", accountName: "X", repEmail: "a@b.c", createdAt: new Date(), status: "SUBMITTED", systemsLabel: "cobas 6800/8800",
       assayInputs: [], reagents: [], reagentTotal: 0, focItems: [], calculatedFocTotal: 0, additionalFocItems: [], additionalFocTotal: 0, focTotal: 0,
-      overGive: { lineCount: 0, packs: 0, value: 0 }, revenue: 0, focPct: 0, fileStem: "x",
+      overGive: { lineCount: 0, packs: 0, value: 0 }, revenue: 0, focPct: 0, fileStem: "x", quotaCheck: null, quotaReason: null, quotaNote: null, accountDkshCode: null, repName: null,
     };
     const buf = await buildSubmissionPdf(doc);
     expect(buf.subarray(0, 5).toString()).toBe("%PDF-");

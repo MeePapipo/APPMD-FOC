@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { overGiveQty, summariseOverGive } from "@/lib/calc/adjust";
 import type { SessionUser } from "@/lib/session";
 import type { System } from "@prisma/client";
+import type { QuotaCheck } from "@/lib/calc/quotaCheck";
 
 const SYSTEM_LABELS: Record<System, string> = {
   S6800: "cobas 6800/8800",
@@ -177,6 +178,13 @@ export interface SubmissionDoc {
   focPct: number;
   /** Safe for a Content-Disposition filename and a printed header. */
   fileStem: string;
+  /** Over-quota check saved at submit time; null on orders saved before it existed or when the allowance failed. */
+  quotaCheck: QuotaCheck | null;
+  quotaReason: string | null;
+  quotaNote: string | null;
+  /** Sold-to code for the FOC Order Form (from the uploaded form's Customer Master). */
+  accountDkshCode: string | null;
+  repName: string | null;
 }
 
 /**
@@ -194,6 +202,8 @@ export async function loadSubmissionDoc(
       lines: { where: { included: true }, orderBy: { description: "asc" } },
       reagents: { orderBy: { assayCode: "asc" } },
       assayInputs: true,
+      account: { select: { dkshCode: true } },
+      createdBy: { select: { name: true } },
     },
   });
   if (!submission) return null;
@@ -312,6 +322,11 @@ export async function loadSubmissionDoc(
     revenue,
     focPct: Number(submission.focPct),
     fileStem: `FOC-${submission.accountNumber.replace(/[^\w.-]+/g, "_")}-${date}`,
+    quotaCheck: (submission.quotaCheck as unknown as QuotaCheck | null) ?? null,
+    quotaReason: submission.quotaReason,
+    quotaNote: submission.quotaNote,
+    accountDkshCode: submission.account?.dkshCode ?? null,
+    repName: submission.createdBy?.name ?? null,
   };
 }
 

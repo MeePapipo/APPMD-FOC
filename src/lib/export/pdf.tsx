@@ -7,6 +7,7 @@
  * registered TTF every label renders as blank boxes.
  */
 import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { buildQuotaCheckText } from "@/lib/calc/quotaCheck";
 // `Style` is consumed by @react-pdf/renderer's own typings but not re-exported
 // from it, so it has to come from the shared types package directly.
 import type { Style } from "@react-pdf/types";
@@ -79,6 +80,8 @@ const styles = StyleSheet.create({
     padding: 5,
   },
   overGiveNote: { color: WARN_INK, fontSize: 7, paddingHorizontal: 5, paddingBottom: 5, backgroundColor: WARN_TINT },
+  quota: { marginTop: 8, padding: 5, backgroundColor: "#fdecee" },
+  quotaLine: { color: "#a30014", fontSize: 7, marginBottom: 1 },
   section: { marginTop: 14, marginBottom: 4, backgroundColor: "#f5f9ff", color: BRAND, fontWeight: "bold", fontSize: 9, padding: 4 },
   headRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: LINE, paddingBottom: 3 },
   headCell: { color: MUTED, fontSize: 6 },
@@ -233,6 +236,15 @@ function SummaryDocument({ doc }: { doc: SubmissionDoc }) {
               ปริมาณที่ไฮไลต์สีเหลืองสูงกว่าที่สูตรคำนวณหลังหักสินค้าคงเหลือ — โปรดพิจารณาความจำเป็นก่อนอนุมัติ
             </T>
           </>
+        )}
+
+        {/* Over-quota lines go above the tables too: they are the approver's main question. */}
+        {doc.quotaCheck && (doc.quotaCheck.overCount > 0 || doc.quotaCheck.warningCount > 0) && (
+          <View style={styles.quota}>
+            {buildQuotaCheckText({ check: doc.quotaCheck, reason: doc.quotaReason, note: doc.quotaNote }).split("\n").map((line, i) => (
+              <T key={i} style={i === 0 ? [styles.quotaLine, { fontWeight: "bold" }] : styles.quotaLine}>{line}</T>
+            ))}
+          </View>
         )}
 
         <Section title="น้ำยาหลักที่สั่ง (Main Reagent)" labels={REAGENT_HEADERS} widths={REAGENT_COLS} keepTogether>

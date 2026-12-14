@@ -284,6 +284,9 @@ model Account {
   active        Boolean  @default(true)
   province      String? // placeholder, unpopulated day 1
   salesRepEmail String? // placeholder, unpopulated day 1
+  // Sold-to code on the order desk's FOC Order Form ("DKSH New Code"), a different number from accountNumber
+  // (the SAP code). Filled from the form template's Customer Master when an admin uploads it.
+  dkshCode      String?
 
   submissions      Submission[]
   annualForecasts  AnnualForecast[]
@@ -337,6 +340,11 @@ model Submission {
   // Which TPB each assay was computed with (value, source, national value), so a
   // saved order stays explainable after the TPB data moves. Null on older orders.
   tpbBasis       Json?
+  // Over-quota check at submit time (src/lib/calc/quotaCheck.ts QuotaCheck), stored so the FOC Order Form and the
+  // history page keep the figures the rep saw. Reason/note are required when a line was red.
+  quotaCheck     Json?
+  quotaReason    String?
+  quotaNote      String?
 
   revenue Decimal @db.Decimal(14, 2)
   focValue Decimal @db.Decimal(14, 2)
@@ -528,6 +536,16 @@ model FocActual {
   importedAt  DateTime @updatedAt
 
   @@unique([year, month, accountName, materialNo, productName])
+}
+
+/// The order desk's FOC Order Form (.xlsx), uploaded by an admin. Kept in the database, not the repo: it embeds
+/// the whole Customer Master. The app fills a copy of it per submission (src/lib/export/orderForm.ts).
+model OrderFormTemplate {
+  id              String   @id @default("singleton")
+  fileName        String
+  data            Bytes
+  uploadedByEmail String
+  uploadedAt      DateTime @updatedAt
 }
 
 /// Generic audit trail for admin mutations and rep adjustments.

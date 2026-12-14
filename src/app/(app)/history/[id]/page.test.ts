@@ -7,7 +7,10 @@ import type { SubmissionDoc } from "@/lib/export/submission-doc";
 const mocks = vi.hoisted(() => ({
   loadSubmissionDoc: vi.fn(),
   requireUser: vi.fn(),
+  templateCount: vi.fn(),
 }));
+
+vi.mock("@/lib/prisma", () => ({ prisma: { orderFormTemplate: { count: mocks.templateCount } } }));
 
 vi.mock("@/lib/export/submission-doc", () => ({ loadSubmissionDoc: mocks.loadSubmissionDoc }));
 vi.mock("@/lib/session", () => ({ requireUser: mocks.requireUser }));
@@ -21,6 +24,7 @@ vi.mock("@/components/ui", async (importOriginal) => ({
 vi.mock("lucide-react", () => ({
   FileText: () => null,
   FileSpreadsheet: () => null,
+  ClipboardList: () => null,
   // Pulled in by ui.tsx's QtyStepper, which this page never renders.
   Minus: () => null,
   Plus: () => null,
@@ -87,17 +91,50 @@ const doc: SubmissionDoc = {
   revenue: 10000,
   focPct: 0.23,
   fileStem: "FOC-TEST-2026-09-09",
+  quotaCheck: null, quotaReason: null, quotaNote: null, accountDkshCode: null, repName: null,
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireUser.mockResolvedValue({ id: "u1", role: "USER", email: "report-test@roche.com" });
   mocks.loadSubmissionDoc.mockResolvedValue(doc);
+  mocks.templateCount.mockResolvedValue(0);
 });
 
 async function renderReport() {
   return renderToStaticMarkup(await SubmissionDetailPage({ params: Promise.resolve({ id: "existing-order" }) }));
 }
+
+describe("quota check and FOC Order Form", () => {
+  it("offers the FOC Order Form only once an admin has uploaded it", async () => {
+    expect(await renderReport()).not.toContain("FOC Order Form");
+    mocks.templateCount.mockResolvedValue(1);
+    const html = await renderReport();
+    expect(html).toContain(">FOC Order Form</button>");
+    expect(html).toContain("no Sold-to code");
+  });
+
+  it("shows the red lines with site stock, recommendation and the rep's reason", async () => {
+    mocks.loadSubmissionDoc.mockResolvedValue({
+      ...doc,
+      quotaReason: "BREAKDOWN",
+      quotaNote: "ticket 123",
+      quotaCheck: {
+        asOf: "2026-11", year: 2026, grace: 2, overCount: 1, warningCount: 0, overValue: 4000,
+        lines: [{ materialNo: "M-1", description: "Wash", given: 20, entitled: 10, remaining: -10, stockOnHand: 12, afterStockQty: 0, finalQty: 4, recommendedQty: 0, pastQuota: 14, level: "over", overValue: 4000 }],
+      },
+    });
+    const html = await renderReport();
+    expect(html).toContain("Over quota: 1 item");
+    expect(html).toMatch(/Wash<\/td><td[^>]*>20<\/td><td[^>]*>10<\/td><td[^>]*>12<\/td><td[^>]*>0<\/td><td[^>]*>4<\/td>/);
+    expect(html).toContain("Instrument breakdown / compensation");
+    expect(html).toContain("ticket 123");
+  });
+
+  it("says when an order has no saved check", async () => {
+    expect(await renderReport()).toContain("No quota check was saved with this order");
+  });
+});
 
 describe("submitted order report", () => {
   it("renders every line the loader returned", async () => {

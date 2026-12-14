@@ -1,9 +1,12 @@
+import type { Prisma } from "@prisma/client";
 import { requireApiUser } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 import { computeForTests } from "@/lib/calc/service";
 import { createSubmissionSchema } from "@/lib/calc/schema";
 import { applyAdjustment, needsComment } from "@/lib/calc/adjust";
 import type { SysCode } from "@/lib/calc/types";
+import { loadAllowance } from "@/lib/dashboard/allowance";
+import { buildQuotaCheck, quotaCheckComplete, quotaCheckMissing, type QuotaCheck } from "@/lib/calc/quotaCheck";
 
 const SYS_ENUM: Record<SysCode, "S6800" | "S5800" | "S4800"> = {
   "6800": "S6800",
@@ -20,7 +23,7 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return Response.json({ error: "Invalid request", details: parsed.error.issues }, { status: 400 });
   }
-  const { accountId, testsBySys, freeTestsBySys = {}, optionalTicked, adjustments = {}, additionalFoc = {} } = parsed.data;
+  const { accountId, testsBySys, freeTestsBySys = {}, optionalTicked, adjustments = {}, additionalFoc = {}, quotaReason, quotaNote } = parsed.data;
 
   const account = await prisma.account.findUnique({ where: { id: accountId } });
   if (!account) return Response.json({ error: "Account not found" }, { status: 404 });
@@ -37,7 +40,7 @@ export async function POST(request: Request) {
     console.error("submission compute failed", cause);
     return Response.json({ error: "Calculation failed. Please try again." }, { status: 500 });
   }
-  const { result, items, tpbBasis } = computed;
+  const { result, items, assays, tpbInput, tpbBasis } = computed;
 
   // Quantities are always recomputed server-side; the client may only supply
   // the two human inputs (stock on hand and the manual adjustment), which are
@@ -130,6 +133,42 @@ export async function POST(request: Request) {
 
   const allLines = [...lines, ...manualLines];
 
+  // The same over-quota check the Calculator showed, recomputed here so it cannot be skipped: a red line needs the
+  // site's stock and a reason. Like the preview, a failure to load the allowance does not block the order.
+  let quotaCheck: QuotaCheck | null = null;
+  try {
+    const allowance = await loadAllowance({
+      accountNumber: account.accountNumber,
+      reagents: result.reagents.map((r) => ({ materialNo: r.materialNo, description: r.description, qty: r.qty, freeQty: r.freeQty })),
+      assays,
+      items,
+      tpbInput,
+    });
+    quotaCheck = buildQuotaCheck(
+      allowance,
+      lines.filter((line) => line.included).map((line) => ({
+        materialNo: line.materialNo,
+        description: line.description,
+        stockOnHand: line.stockOnHand,
+        afterStockQty: line.afterStockQty,
+        finalQty: line.finalQty,
+        unitPrice: line.unitPrice,
+      })),
+    );
+  } catch (cause) {
+    console.error("submission allowance failed", cause);
+  }
+  const missing = quotaCheckMissing(quotaCheck, quotaReason, quotaNote);
+  if (!quotaCheckComplete(missing)) {
+    const what = [
+      missing.stockFor.length > 0 ? `the stock on hand for ${missing.stockFor.join(", ")}` : null,
+      missing.reason ? "a reason for going over quota" : null,
+      missing.note ? "a note explaining the reason" : null,
+    ].filter(Boolean).join(" and ");
+    return Response.json({ error: `This order goes over the account's quota: add ${what}.` }, { status: 400 });
+  }
+  const overQuota = (quotaCheck?.overCount ?? 0) > 0;
+
   // The headline FOC figure has to be the post-stock, post-adjustment total
   // plus whatever the rep threw in by hand — result.focValue is the raw driver
   // output and would contradict the summary document the rep just approved.
@@ -145,6 +184,9 @@ export async function POST(request: Request) {
       createdByEmail: user.email ?? "",
       year: new Date().getFullYear(),
       tpbBasis: tpbBasis ?? undefined,
+      quotaCheck: quotaCheck ? (quotaCheck as unknown as Prisma.InputJsonValue) : undefined,
+      quotaReason: overQuota ? quotaReason : null,
+      quotaNote: overQuota ? quotaNote?.trim() || null : null,
       revenue,
       focValue,
       focPct: revenue ? focValue / revenue : 0,

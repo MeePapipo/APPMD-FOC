@@ -2,18 +2,22 @@ import { requireAdmin } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_ALERT } from "@/lib/dashboard/entitlement";
 import { AdminSettingsForm } from "@/components/admin/AdminSettingsForm";
+import { OrderFormTemplateControl } from "@/components/admin/OrderFormTemplateControl";
 import { loadProductSettings } from "@/lib/dashboard/importSettings";
 import { DEFAULT_KPI_SETTINGS, loadSegmentTargets } from "@/lib/dashboard/segmentKpiContext";
 import { loadDbSize, STORAGE_LIMIT_MB, STORAGE_WARN_PCT } from "@/lib/admin/dbSize";
 
 export default async function AdminSettingsPage() {
   await requireAdmin();
-  const [alert, tpb, productSettings, dbSize, targets] = await Promise.all([
+  const [alert, tpb, productSettings, dbSize, targets, orderForm, activeAccounts, withCode] = await Promise.all([
     prisma.alertSettings.findUnique({ where: { id: "singleton" } }),
     prisma.tpbSettings.findUnique({ where: { id: "singleton" } }),
     loadProductSettings(),
     loadDbSize(),
     loadSegmentTargets(),
+    prisma.orderFormTemplate.findUnique({ where: { id: "singleton" }, select: { fileName: true, uploadedAt: true, uploadedByEmail: true } }),
+    prisma.account.count({ where: { active: true } }),
+    prisma.account.count({ where: { active: true, dkshCode: { not: null } } }),
   ]);
 
   return (
@@ -28,6 +32,9 @@ export default async function AdminSettingsPage() {
         Database: {dbSize.databaseMb.toFixed(0)} MB of {STORAGE_LIMIT_MB} MB ({dbSize.pct.toFixed(0)}%). FOC actuals: {dbSize.focActualRows.toLocaleString()} rows, {dbSize.focActualMb.toFixed(0)} MB.
         {dbSize.warn ? ` Over ${STORAGE_WARN_PCT}%: time to trim, for example by keeping only the Products you use or rolling old months into yearly rows.` : ""}
       </p>
+      <OrderFormTemplateControl
+        current={orderForm ? { fileName: orderForm.fileName, uploadedAt: orderForm.uploadedAt.toISOString(), uploadedByEmail: orderForm.uploadedByEmail, matched: withCode, active: activeAccounts } : null}
+      />
       <AdminSettingsForm
         initial={{
           overPct6800: alert?.overPct6800 ?? DEFAULT_ALERT.overPct6800,

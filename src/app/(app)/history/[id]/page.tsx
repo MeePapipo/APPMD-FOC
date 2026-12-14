@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
-import { FileSpreadsheet, FileText } from "lucide-react";
+import { ClipboardList, FileSpreadsheet, FileText } from "lucide-react";
+import { prisma } from "@/lib/prisma";
+import { orderFormItems } from "@/lib/export/orderForm";
+import { quotaReasonOf } from "@/lib/calc/quotaCheck";
 import { requireUser } from "@/lib/session";
 import { SYSTEM_SHORT_LABELS, loadSubmissionDoc } from "@/lib/export/submission-doc";
 import { Card, Badge, CardRow } from "@/components/ui";
@@ -16,6 +19,11 @@ export default async function SubmissionDetailPage({ params }: { params: Promise
   const user = await requireUser();
   const doc = await loadSubmissionDoc(id, user);
   if (!doc) notFound();
+  const hasOrderForm = (await prisma.orderFormTemplate.count()) > 0;
+  const { missingDksh } = orderFormItems(doc);
+  const check = doc.quotaCheck;
+  const flagged = check ? check.lines.filter((l) => l.level === "over" || l.level === "warning") : [];
+  const reason = quotaReasonOf(doc.quotaReason);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -34,8 +42,69 @@ export default async function SubmissionDetailPage({ params }: { params: Promise
           <DownloadButton href={`/api/submissions/${doc.id}/xlsx`} label="Download Excel">
             <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
           </DownloadButton>
+          {hasOrderForm && (
+            <DownloadButton href={`/api/submissions/${doc.id}/order-form`} label="FOC Order Form">
+              <ClipboardList className="h-4 w-4" aria-hidden="true" />
+            </DownloadButton>
+          )}
         </div>
       </div>
+
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-ink">Quota check</h2>
+          {check && (check.overCount > 0
+            ? <Badge tone="negative">Over quota: {check.overCount} item{check.overCount === 1 ? "" : "s"}</Badge>
+            : check.warningCount > 0
+              ? <Badge tone="warning">Slightly over: {check.warningCount} item{check.warningCount === 1 ? "" : "s"}</Badge>
+              : <Badge tone="positive">Within quota</Badge>)}
+        </div>
+        {!check ? (
+          <p className="mt-1 text-sm text-muted">No quota check was saved with this order (saved before the check existed, or the allowance could not be loaded).</p>
+        ) : flagged.length === 0 ? (
+          <p className="mt-1 text-sm text-muted">Every item with a quota is within it{check.asOf ? ` (Tableau billing up to ${check.asOf})` : ""}.</p>
+        ) : (
+          <>
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-sm tabular-nums">
+                <thead>
+                  <tr className="border-b border-line text-left text-xs text-muted">
+                    <th scope="col" className="py-2 pr-3">Item</th>
+                    <th scope="col" className="py-2 pr-3 text-right">Given {check.year ?? ""}</th>
+                    <th scope="col" className="py-2 pr-3 text-right">Quota</th>
+                    <th scope="col" className="py-2 pr-3 text-right">Site stock</th>
+                    <th scope="col" className="py-2 pr-3 text-right">Recommended</th>
+                    <th scope="col" className="py-2 text-right">This order</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {flagged.map((l) => (
+                    <tr key={l.materialNo} className={cn("border-b border-line/60", ROW_HOVER)}>
+                      <td className="py-2 pr-3 text-ink">{l.description}</td>
+                      <td className="py-2 pr-3 text-right text-muted">{l.given.toLocaleString()}</td>
+                      <td className="py-2 pr-3 text-right text-muted">{l.entitled.toLocaleString()}</td>
+                      <td className="py-2 pr-3 text-right text-muted">{qty(l.stockOnHand)}</td>
+                      <td className="py-2 pr-3 text-right text-muted">{l.recommendedQty.toLocaleString()}</td>
+                      <td className={cn("py-2 text-right font-medium", l.level === "over" ? "text-negative" : "text-warning")}>{l.finalQty.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {reason && (
+              <p className="mt-2 text-sm text-ink">
+                Reason: {reason.label}{doc.quotaNote ? <span className="text-muted"> — {doc.quotaNote}</span> : null}
+              </p>
+            )}
+          </>
+        )}
+        {hasOrderForm && missingDksh.length > 0 && (
+          <p className="mt-2 text-sm text-warning">No DKSH code for {missingDksh.join(", ")}: type these on the FOC Order Form by hand.</p>
+        )}
+        {hasOrderForm && !doc.accountDkshCode && (
+          <p className="mt-2 text-sm text-warning">This account has no Sold-to code in the uploaded FOC Order Form; fill it in on the form.</p>
+        )}
+      </Card>
 
       <Card className="p-4">
         <h2 className="mb-2 text-sm font-medium text-ink">Test volumes entered</h2>

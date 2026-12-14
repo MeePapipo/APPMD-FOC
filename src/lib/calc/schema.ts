@@ -6,6 +6,7 @@
  * directly, so every bound the engine relies on has to be restated here.
  */
 import { z } from "zod";
+import { QUOTA_REASON_CODES } from "./quotaCheck";
 
 /** Well past any real order (a full year of 8800 at capacity is ~1M tests). */
 const MAX_TESTS = 10_000_000;
@@ -83,4 +84,7 @@ export const createSubmissionSchema = z.object({
   optionalTicked: optionalTickedSchema.optional(),
   adjustments: adjustmentsSchema.optional(),
   additionalFoc: additionalFocSchema.optional(),
+  /** Required by the route (not here) when a line goes well past the account's quota; see quotaCheck.ts. */
+  quotaReason: z.enum(QUOTA_REASON_CODES).nullish(),
+  quotaNote: z.string().trim().max(500).nullish(),
 });

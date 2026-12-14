@@ -62,6 +62,7 @@ const doc: SubmissionDoc = {
   revenue: 2284800,
   focPct: 0.0451,
   fileStem: "FOC-52026568-2026-09-21",
+  quotaCheck: null, quotaReason: null, quotaNote: null, accountDkshCode: null, repName: null,
 };
 
 describe("PDF summary document", () => {

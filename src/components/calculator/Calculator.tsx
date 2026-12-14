@@ -12,6 +12,7 @@ import { Button } from "@/components/ui";
 import { selectPreview, type ManualFocLine, type PreviewResult } from "@/lib/calc/preview";
 import { CalculationPreview, OrderTotals } from "./CalculationPreview";
 import { AllowancePanel } from "./AllowancePanel";
+import { buildQuotaCheck, quotaCheckComplete, quotaCheckMissing } from "@/lib/calc/quotaCheck";
 import { ReagentQuantities } from "./ReagentQuantities";
 import { AdditionalFocPicker, type ManualQuantities } from "./AdditionalFocPicker";
 import { CategorySection } from "@/components/CategorySection";
@@ -51,6 +52,9 @@ export function Calculator({ accounts, assays, additionalFoc }: {
   // Free-choice give-aways. Independent of the engine, so editing them does
   // not make the calculated preview stale.
   const [manualQty, setManualQty] = useState<ManualQuantities>({});
+  // Asked only when a line goes well past the account's quota (see AllowancePanel).
+  const [quotaReason, setQuotaReason] = useState("");
+  const [quotaNote, setQuotaNote] = useState("");
   const [pickerKey, setPickerKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -93,7 +97,6 @@ export function Calculator({ accounts, assays, additionalFoc }: {
   const missingComment = (preview?.lines ?? []).some(
     (line) => needsComment(adjustments[line.materialNo], line.optional),
   );
-  const canConfirm = !!preview && !stale && !missingComment && !busy;
 
   const manualLines: ManualFocLine[] = additionalFoc
     .filter((item) => (manualQty[item.materialNo] ?? 0) > 0)
@@ -114,6 +117,14 @@ export function Calculator({ accounts, assays, additionalFoc }: {
 
   const selected = preview ? selectPreview(preview, optionalTicked, adjustments, manualLines) : null;
 
+  // The same over-quota check the submit endpoint applies: a red line needs the site's stock and a reason.
+  const orderLines = selected ? [...selected.required, ...selected.selectedOptional] : [];
+  const quotaCheck = preview?.allowance ? buildQuotaCheck(preview.allowance, orderLines) : null;
+  const quotaMissing = quotaCheckMissing(quotaCheck, quotaReason, quotaNote);
+  const quotaReady = quotaCheckComplete(quotaMissing);
+  const stockRequired = new Set(quotaCheck?.lines.filter((l) => l.level === "over").map((l) => l.materialNo) ?? []);
+  const canConfirm = !!preview && !stale && !missingComment && quotaReady && !busy;
+
   // Anything worth losing: an account, a reagent line, a calculated preview or a free-choice give-away.
   const hasInput = !!account || selectedLines.length > 0 || !!preview || Object.keys(manualQty).length > 0;
 
@@ -128,6 +139,8 @@ export function Calculator({ accounts, assays, additionalFoc }: {
     setOptionalTicked({});
     setAdjustments({});
     setManualQty({});
+    setQuotaReason("");
+    setQuotaNote("");
     setError(null);
     setPickerKey((key) => key + 1); // the picker keeps its own search text, so it is rebuilt
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -225,6 +238,8 @@ export function Calculator({ accounts, assays, additionalFoc }: {
           adjustments,
           // Quantities only — the server re-prices from the catalogue.
           additionalFoc: Object.fromEntries(manualLines.map((l) => [l.materialNo, l.qty])),
+          quotaReason: quotaReason || null,
+          quotaNote: quotaNote.trim() || null,
         }),
       });
       if (!response.ok) {
@@ -420,6 +435,7 @@ export function Calculator({ accounts, assays, additionalFoc }: {
             busy={busy}
             adjustments={adjustments}
             onAdjust={adjustLine}
+            stockRequired={stale ? undefined : stockRequired}
           />
         </section>
       )}
@@ -450,7 +466,13 @@ export function Calculator({ accounts, assays, additionalFoc }: {
       {preview?.allowance && selected && (
         <AllowancePanel
           allowance={preview.allowance}
-          lines={[...selected.required, ...selected.selectedOptional]}
+          lines={orderLines}
+          reason={quotaReason}
+          note={quotaNote}
+          onReason={setQuotaReason}
+          onNote={setQuotaNote}
+          missing={quotaMissing}
+          disabled={busy}
         />
       )}
 
@@ -467,6 +489,11 @@ export function Calculator({ accounts, assays, additionalFoc }: {
         {missingComment && !stale && (
           <p role="status" className="text-sm text-negative">
             Add a comment for every adjusted quantity before confirming.
+          </p>
+        )}
+        {!quotaReady && !stale && (
+          <p role="status" className="text-sm text-negative">
+            Over quota: add the stock on hand for the red items and a reason before confirming.
           </p>
         )}
         {(!preview || stale) && (

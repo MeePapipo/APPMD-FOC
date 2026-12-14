@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { ROW_HOVER } from "@/lib/hoverStyles";
 import { RoomQuotaNote } from "@/components/dashboard/RoomQuota";
+import { lineLevel, QUOTA_REASONS, recommendedQty, type quotaCheckMissing } from "@/lib/calc/quotaCheck";
 
 const n = (x: number) => x.toLocaleString();
 
@@ -15,20 +16,25 @@ const n = (x: number) => x.toLocaleString();
  * what is left would push the account over its quota; it is flagged, and the
  * rep decides what to do (the quantity is never changed for them).
  */
-export function AllowancePanel({ allowance, lines }: {
+export function AllowancePanel({ allowance, lines, reason, note, onReason, onNote, missing, disabled }: {
   allowance: AllowanceInfo;
   lines: AdjustedLine[];
+  reason: string;
+  note: string;
+  onReason: (code: string) => void;
+  onNote: (text: string) => void;
+  /** What the rep still owes before an over-quota order can be confirmed. */
+  missing: ReturnType<typeof quotaCheckMissing>;
+  disabled: boolean;
 }) {
   const rows = lines
     .filter((line) => allowance.lines[line.materialNo])
     .map((line) => {
       const a = allowance.lines[line.materialNo];
-      const over = Math.max(0, line.finalQty - Math.max(a.remaining, 0));
       // Total past the quota once this order is counted; up to one per reagent bill is only a warning.
-      const pastQuota = a.given + line.finalQty - a.entitled;
-      const level: "over" | "warning" | "full" | "within" =
-        over > 0 ? (pastQuota > allowance.grace ? "over" : "warning") : line.finalQty > 0 && a.remaining === line.finalQty ? "full" : "within";
-      return { line, ...a, over, pastQuota, level };
+      const { level, pastQuota } = lineLevel(a.given, a.entitled, line.finalQty, allowance.grace);
+      const recommended = recommendedQty(a.remaining, line.afterStockQty, allowance.grace);
+      return { line, ...a, pastQuota, level, recommended };
     })
     .sort((x, y) => y.pastQuota - x.pastQuota || x.line.description.localeCompare(y.line.description));
   if (rows.length === 0) return null;
@@ -57,26 +63,28 @@ export function AllowancePanel({ allowance, lines }: {
         <p role="status" className="mt-2 text-sm text-positive">Everything on this order is within the remaining allowance.</p>
       )}
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[46rem] text-sm tabular-nums">
+        <table className="w-full min-w-[52rem] text-sm tabular-nums">
           <thead>
             <tr className="border-b border-line text-left text-xs text-muted">
               <th scope="col" className="py-2 pr-3">Item</th>
               <th scope="col" className="py-2 pr-3 text-right">Actual FOC+Bonus <span className="font-normal">(previous bills{allowance.year ? `, ${allowance.year}` : ""})</span></th>
               <th scope="col" className="py-2 pr-3 text-right">Quota{allowance.year ? ` ${allowance.year}` : ""}</th>
               <th scope="col" className="py-2 pr-3 text-right">Remaining</th>
+              <th scope="col" className="py-2 pr-3 text-right">Recommended</th>
               <th scope="col" className="py-2 pr-3 text-right">This order</th>
               <th scope="col" className="py-2 pr-3 text-right">After this order</th>
               <th scope="col" className="py-2 text-right">Check</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ line, given, entitled, remaining, pastQuota, level, byRoom }) => (
+            {rows.map(({ line, given, entitled, remaining, pastQuota, level, byRoom, recommended }) => (
               <tr key={line.materialNo} className={cn("border-b border-line/60", ROW_HOVER)}>
                 <td className="py-2 pr-3 text-ink">{line.description}</td>
                 <td className="py-2 pr-3 text-right text-muted">{n(given)}</td>
                 <td className="py-2 pr-3 text-right text-muted">{n(entitled)}<RoomQuotaNote q={byRoom} labels={allowance.rooms} /></td>
                 <td className={cn("py-2 pr-3 text-right font-medium", remaining < 0 ? "text-negative" : "text-ink")}>{n(remaining)}</td>
-                <td className="py-2 pr-3 text-right font-medium text-ink">{n(line.finalQty)}</td>
+                <td className="py-2 pr-3 text-right text-muted">{n(recommended)}</td>
+                <td className={cn("py-2 pr-3 text-right font-medium", line.finalQty > recommended ? "text-negative" : "text-ink")}>{n(line.finalQty)}</td>
                 <td className={cn("py-2 pr-3 text-right font-medium", remaining - line.finalQty < 0 ? "text-negative" : "text-ink")}>{n(remaining - line.finalQty)}</td>
                 <td className="py-2 text-right">
                   {level === "over" && <Badge tone="negative">Over by {n(pastQuota)}</Badge>}
@@ -89,6 +97,68 @@ export function AllowancePanel({ allowance, lines }: {
           </tbody>
         </table>
       </div>
+      <p className="mt-2 text-xs text-muted">
+        Recommended: what this order can carry without going well past the quota, after the site&apos;s stock. 0 means
+        the account already has more than its quota of that item: send none unless there is a reason.
+      </p>
+      {overCount > 0 && (
+        <OverQuotaCheck reason={reason} note={note} onReason={onReason} onNote={onNote} missing={missing} disabled={disabled} />
+      )}
     </section>
+  );
+}
+
+/**
+ * Asked only when a line is red. The order is not blocked on quantity: the rep
+ * states the site's stock and why, and that goes on the FOC Order Form for the
+ * line manager who approves it.
+ */
+function OverQuotaCheck({ reason, note, onReason, onNote, missing, disabled }: {
+  reason: string;
+  note: string;
+  onReason: (code: string) => void;
+  onNote: (text: string) => void;
+  missing: ReturnType<typeof quotaCheckMissing>;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="mt-4 rounded-lg border border-negative/40 bg-negative-tint/40 p-4">
+      <legend className="px-1 text-sm font-semibold text-ink">Over quota check</legend>
+      <p className="text-sm text-muted">
+        Before confirming: count the site&apos;s stock of every red item (enter it in <span className="text-ink">Stock on hand</span> above,
+        0 if none), and say why this order needs more than the quota. Both go on the FOC Order Form for your line manager.
+      </p>
+      {missing.stockFor.length > 0 && (
+        <p className="mt-2 text-sm text-negative">Stock on hand still missing for {missing.stockFor.length} red item{missing.stockFor.length === 1 ? "" : "s"}.</p>
+      )}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm">
+          <span className="font-medium text-ink">Reason</span>
+          <select
+            value={reason}
+            onChange={(event) => onReason(event.target.value)}
+            aria-invalid={missing.reason || undefined}
+            className={cn("mt-1 block w-full rounded-lg border bg-surface px-2 py-1.5 text-sm", missing.reason ? "border-negative" : "border-line-strong")}
+          >
+            <option value="">Choose a reason…</option>
+            {QUOTA_REASONS.map((r) => (
+              <option key={r.code} value={r.code}>{r.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="font-medium text-ink">Note{reason === "OTHER" ? "" : " (optional)"}</span>
+          <input
+            type="text"
+            value={note}
+            maxLength={500}
+            onChange={(event) => onNote(event.target.value)}
+            aria-invalid={missing.note || undefined}
+            placeholder="e.g. service ticket, contract no., runs 2 days a week"
+            className={cn("mt-1 block w-full rounded-lg border bg-surface px-2 py-1.5 text-sm", missing.note ? "border-negative" : "border-line-strong")}
+          />
+        </label>
+      </div>
+    </fieldset>
   );
 }

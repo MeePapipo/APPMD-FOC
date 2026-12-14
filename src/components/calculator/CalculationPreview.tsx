@@ -28,19 +28,21 @@ const GROUPS: { group: "Quality control" | "Common additional" | "Additional"; c
 export interface AdjustHandlers {
   adjustments: AdjustmentMap;
   onAdjust: (materialNo: string, patch: Partial<Adjustment>) => void;
+  /** Lines over the account's quota: the rep has to state the site's stock (0 is fine) before confirming. */
+  stockRequired?: ReadonlySet<string>;
 }
 
 /** The computed view of an order, shared by the preview and the totals. */
 export type SelectedPreview = ReturnType<typeof selectPreview>;
 
-export function CalculationPreview({ selected, stale, optionalTicked, onToggle, busy, adjustments, onAdjust }: {
+export function CalculationPreview({ selected, stale, optionalTicked, onToggle, busy, adjustments, onAdjust, stockRequired }: {
   selected: SelectedPreview;
   stale: boolean;
   optionalTicked: Record<string, boolean>;
   onToggle: (materialNo: string) => void;
   busy: boolean;
 } & AdjustHandlers) {
-  const editing = { adjustments, onAdjust, disabled: stale || busy };
+  const editing = { adjustments, onAdjust, stockRequired, disabled: stale || busy };
   // Only lines actually on the order count — an over-give on an optional item
   // the rep has since unticked is not being given to anyone.
   const overGive = summariseOverGive(
@@ -166,7 +168,7 @@ const cellInput =
   "w-20 rounded-lg border border-line-strong bg-surface px-2 py-1 text-right text-sm tabular-nums no-spin " +
   "focus:outline-brand disabled:opacity-50";
 
-function ItemTable({ lines, empty, showUsageBasis = true, adjustments, onAdjust, disabled }: {
+function ItemTable({ lines, empty, showUsageBasis = true, adjustments, onAdjust, stockRequired, disabled }: {
   lines: AdjustedLine[];
   empty: string;
   showUsageBasis?: boolean;
@@ -183,6 +185,7 @@ function ItemTable({ lines, empty, showUsageBasis = true, adjustments, onAdjust,
     disabled,
     onAdjust,
     idPrefix,
+    stockRequired: stockRequired?.has(line.materialNo) ?? false,
   });
 
   return (
@@ -287,28 +290,37 @@ interface CellProps {
   disabled: boolean;
   onAdjust: AdjustHandlers["onAdjust"];
   idPrefix: IdPrefix;
+  /** Over quota: the box starts empty, not 0, until the rep states the site's stock. */
+  stockRequired?: boolean;
 }
 
 /**
  * Shows 0 rather than a dash so the field reads as live and already-applied.
  * Clearing it still reports `undefined`, which persists as null — the schema
- * keeps "not stated" distinct from a stated zero.
+ * keeps "not stated" distinct from a stated zero. A line over the account's
+ * quota is the exception: there the box starts empty and is marked required,
+ * because a shown 0 would read as "already counted".
  */
-function StockInput({ line, adjustment, disabled, onAdjust, idPrefix }: CellProps) {
+function StockInput({ line, adjustment, disabled, onAdjust, idPrefix, stockRequired }: CellProps) {
   const id = `${idPrefix}-stock-${line.materialNo}`;
+  const missing = stockRequired && adjustment?.stockOnHand === undefined;
   return (
     <>
-      <label htmlFor={id} className="sr-only">Stock on hand for {line.description}</label>
+      <label htmlFor={id} className="sr-only">Stock on hand for {line.description}{stockRequired ? " (required, over quota)" : ""}</label>
       <input
         id={id}
         type="number"
         min={0}
         step={1}
-        value={adjustment?.stockOnHand ?? 0}
+        value={adjustment?.stockOnHand ?? (stockRequired ? "" : 0)}
+        placeholder={stockRequired ? "Count" : undefined}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${id}-hint` : undefined}
         disabled={disabled}
         onChange={(event) => onAdjust(line.materialNo, { stockOnHand: parseOptionalInt(event.target.value) })}
-        className={cellInput}
+        className={cn(cellInput, missing && "border-negative bg-negative-tint")}
       />
+      {missing && <span id={`${id}-hint`} className="mt-0.5 block text-xs text-negative">Required: over quota</span>}
     </>
   );
 }

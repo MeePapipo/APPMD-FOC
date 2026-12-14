@@ -41,6 +41,14 @@ const doc: SubmissionDoc = {
   revenue: 3244800,
   focPct: 0.0543,
   fileStem: "FOC-sample",
+  quotaCheck: {
+    asOf: "2026-11", year: 2026, grace: 3, overCount: 1, warningCount: 1, overValue: 12000,
+    lines: [
+      { materialNo: "1", description: "cobas omni Wash Reagent", given: 40, entitled: 30, remaining: -10, stockOnHand: 12, afterStockQty: 0, finalQty: 4, recommendedQty: 0, pastQuota: 14, level: "over", overValue: 12000 },
+      { materialNo: "2", description: "cobas omni Lysis Reagent", given: 9, entitled: 10, remaining: 1, stockOnHand: null, afterStockQty: 3, finalQty: 3, recommendedQty: 3, pastQuota: 2, level: "warning", overValue: 2000 },
+    ],
+  },
+  quotaReason: "RESERVOIR_5800", quotaNote: "run 2 วัน/สัปดาห์", accountDkshCode: null, repName: null,
 };
 
 describe("PDF sample", () => {
