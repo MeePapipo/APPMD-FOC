@@ -6,7 +6,7 @@ import { createSubmissionSchema } from "@/lib/calc/schema";
 import { applyAdjustment, needsComment } from "@/lib/calc/adjust";
 import type { SysCode } from "@/lib/calc/types";
 import { loadAllowance } from "@/lib/dashboard/allowance";
-import { buildQuotaCheck, quotaCheckComplete, quotaCheckMissing, type QuotaCheck } from "@/lib/calc/quotaCheck";
+import { buildQuotaCheck, quotaCheckComplete, quotaCheckMissing, shortName, type QuotaCheck } from "@/lib/calc/quotaCheck";
 
 const SYS_ENUM: Record<SysCode, "S6800" | "S5800" | "S4800"> = {
   "6800": "S6800",
@@ -161,11 +161,13 @@ export async function POST(request: Request) {
   const missing = quotaCheckMissing(quotaCheck, quotaReason, quotaNote);
   if (!quotaCheckComplete(missing)) {
     const what = [
-      missing.stockFor.length > 0 ? `the stock on hand for ${missing.stockFor.join(", ")}` : null,
+      missing.stockFor.length > 0
+        ? `the stock on hand for ${missing.stockFor.map((m) => shortName(quotaCheck?.lines.find((l) => l.materialNo === m)?.description ?? m)).join(", ")}`
+        : null,
       missing.reason ? "a reason for going over quota" : null,
       missing.note ? "a note explaining the reason" : null,
     ].filter(Boolean).join(" and ");
-    return Response.json({ error: `This order goes over the account's quota: add ${what}.` }, { status: 400 });
+    return Response.json({ error: `This order goes over the account's quota: add ${what} (in Stock on hand and the Over quota check box). If you do not see them, reload the page and calculate again.` }, { status: 400 });
   }
   const overQuota = (quotaCheck?.overCount ?? 0) > 0;
 
