@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyFluidics, consumptionFor, DEFAULT_FLUIDICS, emptyHistory, instrumentHistory, resolveFluidicsConfig, type RunHistory, type RunMonthLite } from "./fluidics";
 import type { ItemLite } from "./types";
 
-const rule = (system: "6800" | "5800", reagent: "wash" | "lysis") => DEFAULT_FLUIDICS.rules.find((r) => r.system === system && r.reagent === reagent)!;
+const rule = (system: "6800" | "5800", reagent: "wash" | "lysis" | "diluent") => DEFAULT_FLUIDICS.rules.find((r) => r.system === system && r.reagent === reagent)!;
 const hist = (h: Partial<RunHistory>): RunHistory => ({ ...emptyHistory(), months: 1, instrumentMonths: 1, ...h });
 const month = (m: string, first: string, last: string, extra: Partial<RunMonthLite> = {}): RunMonthLite => ({
   instrumentId: "i", month: m, runs: 10, pairs: 12, samples: 100, runDays: 4, prepares: 3, drains: 1,
@@ -77,6 +77,26 @@ describe("applyFluidics", () => {
 
   it("keeps the master figure when there is no history", () => {
     expect(applyFluidics(items, DEFAULT_FLUIDICS, {}, null).items).toEqual(items);
+  });
+
+  it("specimen diluent: scales to the master's 288-test sets and keeps its unit text", () => {
+    const dil = { ...item("5800", "06997511190", "TEST", 1, 4), coverage: 288, unitText: "Tests per Set" } as ItemLite;
+    const h = hist({ runs: 40, samples: 480, pairs: 40, prepares: 20, drains: 4 });
+    const { items: [out], basis: [b] } = applyFluidics([dil], DEFAULT_FLUIDICS, { "5800": h }, null);
+    // Master rate 3,100/1,152 mL per test x 480 + 52 x 20 Prepare + 440 x 4 drains; one box gives 3,100 mL and holds
+    // 4 x 288 = 1,152 units.
+    const boxes = ((3100 / 1152) * 480 + 52 * 20 + 440 * 4) / 3100;
+    expect(out.consumption * 480 / (4 * 288)).toBeCloseTo(boxes, 6);
+    expect(out.unitText).toBe("Tests per Set");
+    expect(b.reagent).toBe("diluent");
+  });
+
+  it("6800/8800 specimen diluent: no history = exactly the master rate; Prepare and new bottles only add to it", () => {
+    const dil = { ...item("6800", "06997511190", "TEST", 1, 4), coverage: 288, unitText: "Tests per Set" } as ItemLite;
+    const quiet = applyFluidics([dil], DEFAULT_FLUIDICS, { "6800": hist({ runs: 100, samples: 9600, pairs: 100, instrumentMonths: 0 }) }, null).items[0];
+    expect(quiet.consumption).toBeCloseTo(1, 6);
+    const busy = applyFluidics([dil], DEFAULT_FLUIDICS, { "6800": hist({ runs: 100, samples: 9600, pairs: 100, prepares: 30 }) }, null).items[0];
+    expect(busy.consumption).toBeCloseTo(1 + ((104 * 30 + 161) * 1152) / (2860 * 9600), 6);
   });
 });
 

@@ -8,17 +8,19 @@ import type { FluidicsRule } from "@/lib/calc/fluidics";
 type RuleForm = Pick<FluidicsRule, "system" | "reagent" | "perUnitMl" | "prepareMl" | "drainMl" | "lotChangeMlPerMonth" | "packMl" | "usableMl">;
 type Initial = { enabled: boolean; windowMonths: number; minRuns: number; rules: (RuleForm & { driver: FluidicsRule["driver"] })[]; coverage: string[] };
 
+const REAGENT_LABEL: Record<FluidicsRule["reagent"], string> = { wash: "Wash", lysis: "Lysis", diluent: "Specimen diluent" };
+
 const FIELDS: { key: keyof RuleForm; label: string; hint: string }[] = [
-  { key: "perUnitMl", label: "Per run / test", hint: "mL a run uses: per run on the 6800/8800, per test on the 5800" },
+  { key: "perUnitMl", label: "Per run / test", hint: "mL a run uses: per run for 6800/8800 wash and lysis, per test for the 5800 and for diluent" },
   { key: "prepareMl", label: "Prepare", hint: "mL per Prepare (start-up after more than 6 h idle)" },
-  { key: "drainMl", label: "Reservoir drain", hint: "mL thrown away when the 5800 wash reservoir goes 5 days without a run" },
-  { key: "lotChangeMlPerMonth", label: "Lot change / month", hint: "mL per instrument per month for lot changes and new bottles" },
+  { key: "drainMl", label: "Reservoir drain", hint: "mL thrown away (with the prime) when a 5800 reservoir goes 5 days without a run: wash ~2 L, diluent ~400 mL" },
+  { key: "lotChangeMlPerMonth", label: "Lot change / month", hint: "mL per instrument per month: how often the lot changes x what a lot change throws away, plus new-bottle degas" },
   { key: "packMl", label: "Pack", hint: "Nominal pack volume, mL" },
   { key: "usableMl", label: "Usable", hint: "What a pack gives after dead volume, residual and degas, mL" },
 ];
 
 /**
- * Admin settings of the wash/lysis allowance: the bulk-reagent figures (RDK, 2026-12-15) and the history window.
+ * Admin settings of the wash/lysis/diluent allowance: the bulk-reagent figures (RDK, 2026-12-15) and the history window.
  * The run pattern itself comes from the eLP SamplesPerRunTable upload on the Instruments tab.
  */
 export function FluidicsSettingsControl({ initial }: { initial: Initial }) {
@@ -61,16 +63,16 @@ export function FluidicsSettingsControl({ initial }: { initial: Initial }) {
 
   return (
     <section aria-labelledby="fluidics-heading" className="mb-8 border-b border-line pb-6">
-      <h2 id="fluidics-heading" className="text-base font-semibold text-ink">Wash and lysis allowance</h2>
+      <h2 id="fluidics-heading" className="text-base font-semibold text-ink">Wash, lysis and diluent allowance</h2>
       <p className="mt-1 max-w-4xl text-sm text-muted">
-        Wash and lysis are worked out from each account&apos;s eLP run pattern, not only from its runs: every Prepare (start-up after more than
-        6 hours idle), lot changes, and on the 5800 the wash reservoir thrown away after 5 days without a run. An account with fewer runs than the
+        Wash, lysis and specimen diluent are worked out from each account&apos;s eLP run pattern, not only from its runs: every Prepare (start-up
+        after more than 6 hours idle), lot changes, and on the 5800 the wash and diluent reservoirs thrown away after 5 days without a run. An account with fewer runs than the
         minimum on a system uses the national average. Figures from RDK (bulk reagent backgrounds 438393, 410273, 395838).
       </p>
       <p className="mt-2 text-sm text-muted">
         {initial.coverage.length
           ? <>Run pattern loaded for {initial.coverage[0]} – {initial.coverage.at(-1)} ({initial.coverage.length} months). New months come in with the SamplesPerRunTable upload on the Instruments tab.</>
-          : "No run pattern loaded yet: wash and lysis use the master figures. Upload the eLP SamplesPerRunTable on the Instruments tab."}
+          : "No run pattern loaded yet: wash, lysis and diluent use the master figures. Upload the eLP SamplesPerRunTable on the Instruments tab."}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-ink">
         <label className="flex items-center gap-2">
@@ -99,7 +101,7 @@ export function FluidicsSettingsControl({ initial }: { initial: Initial }) {
             {rules.map((r, i) => (
               <tr key={`${r.system}-${r.reagent}`} className="border-t border-line">
                 <td className="py-1.5 pr-3 text-ink">
-                  {r.reagent === "wash" ? "Wash" : "Lysis"} {r.system === "6800" ? "6800/8800" : r.system}
+                  {REAGENT_LABEL[r.reagent]} {r.system === "6800" ? "6800/8800" : r.system}
                   <span className="ml-1 text-xs text-muted">({r.driver === "BATCH" ? "per run" : "per test"})</span>
                 </td>
                 {FIELDS.map((f) => (
@@ -117,7 +119,7 @@ export function FluidicsSettingsControl({ initial }: { initial: Initial }) {
         </table>
       </div>
       <div className="mt-3 flex items-center gap-3">
-        <Button type="button" size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save wash and lysis settings"}</Button>
+        <Button type="button" size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save wash, lysis and diluent settings"}</Button>
         {message && <p role={message.ok ? "status" : "alert"} className={`text-sm ${message.ok ? "text-positive" : "text-negative"}`}>{message.text}</p>}
       </div>
     </section>

@@ -10,13 +10,13 @@ const bodySchema = z.object({
   minRuns: z.number().int().min(1).max(10_000),
   rules: z.array(z.object({
     system: z.enum(["6800", "5800"]),
-    reagent: z.enum(["wash", "lysis"]),
+    reagent: z.enum(["wash", "lysis", "diluent"]),
     perUnitMl: ml, prepareMl: ml, drainMl: ml, lotChangeMlPerMonth: ml,
     packMl: ml.min(1), usableMl: ml.min(1),
-  }).refine((r) => r.usableMl <= r.packMl, { message: "Usable volume cannot exceed the pack volume." })).max(4),
+  }).refine((r) => r.usableMl <= r.packMl, { message: "Usable volume cannot exceed the pack volume." })).max(6),
 });
 
-/** Admin save of the wash/lysis allowance settings (src/lib/calc/fluidics.ts). */
+/** Admin save of the wash/lysis/diluent allowance settings (src/lib/calc/fluidics.ts). */
 export async function PUT(request: Request) {
   const guard = await requireApiAdmin();
   if (guard instanceof Response) return guard;

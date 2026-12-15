@@ -82,7 +82,7 @@ export function InstrumentUsageImportControl() {
 
   return (
     <div className="mb-6 rounded-lg border border-line-strong bg-canvas p-3">
-      <p className="text-sm font-medium text-ink">Import instrument usage (per-account TPB, wash/lysis)</p>
+      <p className="text-sm font-medium text-ink">Import instrument usage (per-account TPB, wash/lysis/diluent)</p>
       <p className="mt-1 max-w-3xl text-xs text-muted">
         Upload the eLP <em>SamplesPerRunTable</em> for one month. Repeat for each month: months already loaded are skipped, so files can overlap.
         Add the <em>SamplesPerRunAVGTable</em> only when the file has instruments the system has not seen, so it can name their laboratory.
@@ -131,7 +131,7 @@ export function InstrumentUsageImportControl() {
           </p>
           {result.runMonths && (
             <p className="mt-1 text-muted">
-              Run pattern (wash/lysis allowance): {result.runMonths.fresh} new instrument-month(s)
+              Run pattern (wash/lysis/diluent allowance): {result.runMonths.fresh} new instrument-month(s)
               {result.runMonths.changed ? `, ${result.runMonths.changed} differ from what is stored (${updateChanged ? "updated" : "left as they were"})` : ""}.
             </p>
           )}
