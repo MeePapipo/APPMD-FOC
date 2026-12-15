@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { loadEngineData, loadOwnTpbByAccount } from "@/lib/calc/service";
+import { itemsWithFluidics, loadEngineData, loadFluidics, loadOwnTpbByAccount } from "@/lib/calc/service";
 import { resolveAccountTpb } from "@/lib/calc/accountTpb";
 import { accountNumberFromName, buildGot, reagentBillMonths, recentFromPeriod, type ActualForGot } from "./accountGiven";
 import { computeEntitlement, type NetSummary } from "./entitlement";
@@ -44,12 +44,13 @@ export async function computeAccountAlerts(
   actuals: (ActualForGot & { accountName: string; revenue?: number; team?: string | null })[],
   period: { year: number | null; product: string },
 ): Promise<Map<string, AccountAlert>> {
-  const [{ assays, items, tpbInput: nationalTpb }, additionalItems, alert, own, accounts] = await Promise.all([
+  const [{ assays, items, tpbInput: nationalTpb }, additionalItems, alert, own, accounts, fluidics] = await Promise.all([
     loadEngineData(),
     prisma.additionalFocItem.findMany({ where: { active: true }, select: { materialNo: true } }),
     loadAlertThresholds(),
     loadOwnTpbByAccount(),
     prisma.account.findMany({ select: { id: true, accountNumber: true } }),
+    loadFluidics(),
   ]);
   const roomSplits = await loadRoomSplits();
   const additionalMats = new Set(additionalItems.map((i) => i.materialNo));
@@ -73,7 +74,9 @@ export async function computeAccountAlerts(
     const no = accountNumberFromName(name);
     const ownTpb = no ? own.ownByAccount.get(idByNumber.get(no) ?? "") : undefined;
     const tpbInput = ownTpb ? resolveAccountTpb(nationalTpb, ownTpb, own.settings).input : nationalTpb;
-    const computed = computeEntitlement(buildGot(rows, recentFrom), assays, items, additionalMats, tpbInput, alert, reagentBillMonths(rows), roomSplits.get(idByNumber.get(no ?? "") ?? "") ?? null);
+    // Wash/lysis from this account's own run pattern, the same figures its drill-down and the Calculator use.
+    const accountItems = itemsWithFluidics(items, fluidics, idByNumber.get(no ?? "") ?? null).items;
+    const computed = computeEntitlement(buildGot(rows, recentFrom), assays, accountItems, additionalMats, tpbInput, alert, reagentBillMonths(rows), roomSplits.get(idByNumber.get(no ?? "") ?? "") ?? null);
     const { totals } = computed;
     const alertItems = computed.rows
       .filter((r) => r.significant)

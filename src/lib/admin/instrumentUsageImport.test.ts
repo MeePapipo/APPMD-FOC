@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthOfThaiDate, parseLabTable, parseSamplesPerRun } from "./instrumentUsageImport";
+import { localRunTime, monthOfThaiDate, parseLabTable, parseSamplesPerRun } from "./instrumentUsageImport";
 
 const utf16 = (text: string) => new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]));
 const HEAD = ["System Class", "System Serial No", "Run Start Date", "Run Start Time", "Test Name", "Test Version", "Reagent Kit Lot Number"];
@@ -100,5 +100,47 @@ describe("parseLabTable", () => {
   it("maps serial + class to the English lab name", () => {
     const text = ["City\tCountry\tLaboratory\tSystem Class\tSystem Key\tSystem Serial No", "Phichit\tThailand\tPICHIT HOSPITAL  รพ.พิจิตร\tc5800\t1700.c5800.th\t1700"].join("\n");
     expect(parseLabTable(utf16(text))).toEqual({ "1700|c5800": "PICHIT HOSPITAL" });
+  });
+});
+
+/** Wide file with a time per row and one run column per row (row i fills run column i). */
+function timedFile(rows: { cls: string; serial: string; date: string; time: string; test: string; samples: number }[]) {
+  const top = ["", "", "", "", "", "", "", ...rows.map(() => "Run ID")].join("\t");
+  const labels = [...HEAD, ...rows.map((_, i) => `r${i}`)].join("\t");
+  const body = rows.map((r, i) => [r.cls, r.serial, r.date, r.time, r.test, "1.0", "LOT", ...rows.map((_, j) => (j === i ? String(r.samples) : ""))].join("\t"));
+  return utf16([top, labels, ...body].join("\n") + "\n");
+}
+
+describe("localRunTime", () => {
+  it("turns eLP's UTC date and time into Thai wall-clock time", () => {
+    expect(localRunTime("วันอังคาร, 01 กันยายน 2569", "17:30:00")?.toISOString()).toBe("2026-09-02T00:30:00.000Z");
+    expect(localRunTime("วันอังคาร, 01 กันยายน 2569", "")).toBeNull();
+  });
+});
+
+describe("parseSamplesPerRun run pattern", () => {
+  it("counts physical runs, run days, Prepare (> 6 h idle) and 5800 drains (> 5 days) inside the month", () => {
+    const d = (day: string) => `วันอังคาร, ${day} กันยายน 2569`;
+    const { runMonths } = parseSamplesPerRun(timedFile([
+      // 1 Sep: two runs 2 h apart (one Prepare at the start, not counted inside the month), the second carries two tests.
+      { cls: "c5800", serial: "9", date: d("01"), time: "01:00:00", test: "HBV", samples: 10 },
+      { cls: "c5800", serial: "9", date: d("01"), time: "03:00:00", test: "HCV", samples: 5 },
+      // same day 10 h later: Prepare
+      { cls: "c5800", serial: "9", date: d("01"), time: "13:00:00", test: "HBV", samples: 4 },
+      // 8 Sep: > 5 days idle -> Prepare + drain
+      { cls: "c5800", serial: "9", date: d("08"), time: "02:00:00", test: "HBV", samples: 6 },
+    ]));
+    expect(runMonths).toHaveLength(1);
+    expect(runMonths[0]).toMatchObject({ month: "2026-09", serial: "9", runs: 4, pairs: 4, samples: 25, runDays: 2, prepares: 2, drains: 1 });
+    expect(runMonths[0].firstRunAt).toBe("2026-09-01T08:00:00.000Z");
+    expect(runMonths[0].lastRunAt).toBe("2026-09-08T09:00:00.000Z");
+  });
+
+  it("keeps eLP's month even when Thai time is already the next day", () => {
+    const { runMonths } = parseSamplesPerRun(timedFile([
+      { cls: "c6800", serial: "5", date: "วันพุธ, 30 กันยายน 2569", time: "20:00:00", test: "HBV", samples: 90 },
+    ]));
+    expect(runMonths[0]).toMatchObject({ month: "2026-09", runDays: 1, prepares: 0, drains: 0 });
+    expect(runMonths[0].firstRunAt).toBe("2026-10-01T03:00:00.000Z");
   });
 });

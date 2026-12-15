@@ -3,13 +3,15 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_ALERT } from "@/lib/dashboard/entitlement";
 import { AdminSettingsForm } from "@/components/admin/AdminSettingsForm";
 import { OrderFormTemplateControl } from "@/components/admin/OrderFormTemplateControl";
+import { FluidicsSettingsControl } from "@/components/admin/FluidicsSettingsControl";
+import { resolveFluidicsConfig } from "@/lib/calc/fluidics";
 import { loadProductSettings } from "@/lib/dashboard/importSettings";
 import { DEFAULT_KPI_SETTINGS, loadSegmentTargets } from "@/lib/dashboard/segmentKpiContext";
 import { loadDbSize, STORAGE_LIMIT_MB, STORAGE_WARN_PCT } from "@/lib/admin/dbSize";
 
 export default async function AdminSettingsPage() {
   await requireAdmin();
-  const [alert, tpb, productSettings, dbSize, targets, orderForm, activeAccounts, withCode] = await Promise.all([
+  const [alert, tpb, productSettings, dbSize, targets, orderForm, activeAccounts, withCode, fluidics, runMonths] = await Promise.all([
     prisma.alertSettings.findUnique({ where: { id: "singleton" } }),
     prisma.tpbSettings.findUnique({ where: { id: "singleton" } }),
     loadProductSettings(),
@@ -18,7 +20,10 @@ export default async function AdminSettingsPage() {
     prisma.orderFormTemplate.findUnique({ where: { id: "singleton" }, select: { fileName: true, uploadedAt: true, uploadedByEmail: true } }),
     prisma.account.count({ where: { active: true } }),
     prisma.account.count({ where: { active: true, dkshCode: { not: null } } }),
+    prisma.fluidicsSettings.findUnique({ where: { id: "singleton" } }),
+    prisma.instrumentRunMonth.findMany({ distinct: ["month"], select: { month: true }, orderBy: { month: "asc" } }),
   ]);
+  const fluidicsConfig = resolveFluidicsConfig(fluidics?.config);
 
   return (
     <div>
@@ -34,6 +39,15 @@ export default async function AdminSettingsPage() {
       </p>
       <OrderFormTemplateControl
         current={orderForm ? { fileName: orderForm.fileName, uploadedAt: orderForm.uploadedAt.toISOString(), uploadedByEmail: orderForm.uploadedByEmail, matched: withCode, active: activeAccounts } : null}
+      />
+      <FluidicsSettingsControl
+        initial={{
+          enabled: fluidics?.enabled ?? true,
+          windowMonths: fluidics?.windowMonths ?? 6,
+          minRuns: fluidicsConfig.minRuns,
+          rules: fluidicsConfig.rules,
+          coverage: runMonths.map((m) => m.month),
+        }}
       />
       <AdminSettingsForm
         initial={{

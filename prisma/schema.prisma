@@ -233,7 +233,8 @@ model Instrument {
   account     Account? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   note        String?
 
-  usage InstrumentUsageMonth[]
+  usage     InstrumentUsageMonth[]
+  runMonths InstrumentRunMonth[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -255,6 +256,40 @@ model InstrumentUsageMonth {
 
   @@unique([instrumentId, month, assayCode])
   @@index([month])
+}
+
+/// Monthly run pattern per instrument, from the same eLP SamplesPerRunTable as InstrumentUsageMonth. Drives the
+/// wash/lysis allowance (src/lib/calc/fluidics.ts): physical runs (not run x test pairs), days with a run, and the
+/// idle gaps that cost bulk reagent. `prepares` / `drains` count gaps between runs inside the month only (> 6 h idle
+/// = Prepare, > 5 days = 5800 wash reservoir invalid); the gap before the month's first run is added at read time
+/// from the previous month's `lastRunAt`, so months can be imported in any order. Times are Thai local.
+model InstrumentRunMonth {
+  id           String     @id @default(cuid())
+  instrumentId String
+  instrument   Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+  month        String // "2026-09"
+  runs         Int
+  /// Run x assay pairs (the unit a BATCH item counts, same definition as InstrumentUsageMonth.runs).
+  pairs        Int
+  samples      Int
+  runDays      Int
+  prepares     Int
+  drains       Int
+  firstRunAt   DateTime
+  lastRunAt    DateTime
+
+  @@unique([instrumentId, month])
+  @@index([month])
+}
+
+/// Wash / lysis allowance settings (bulk reagent figures from RDK, 2026-12-15). `config` is a FluidicsConfig
+/// (src/lib/calc/fluidics.ts); null = the built-in defaults.
+model FluidicsSettings {
+  id           String   @id @default("singleton")
+  enabled      Boolean  @default(true)
+  windowMonths Int      @default(6)
+  config       Json?
+  updatedAt    DateTime @updatedAt
 }
 
 /// Real tests-per-batch per (system, assay code), refreshed periodically from

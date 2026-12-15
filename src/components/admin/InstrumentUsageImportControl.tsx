@@ -8,6 +8,7 @@ import { Button } from "@/components/ui";
 type Preview = { fileName: string; parsed: UsageParse; labs: Record<string, string> };
 type Result = {
   newRows: number; unchanged: number; changed: number; updated: number;
+  runMonths?: { fresh: number; changed: number };
   newInstruments: { serial: string; systemClass: string; labName: string | null; linked: boolean }[];
   unlinked: { serial: string; systemClass: string; labName: string | null }[];
   coverage: string[]; windowMonths: number;
@@ -61,7 +62,7 @@ export function InstrumentUsageImportControl() {
       const res = await fetch("/api/admin/instrument-usage/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows: preview.parsed.rows, labs: preview.labs, updateChanged }),
+        body: JSON.stringify({ rows: preview.parsed.rows, runMonths: preview.parsed.runMonths, labs: preview.labs, updateChanged }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "Import failed. Please try again.");
@@ -81,7 +82,7 @@ export function InstrumentUsageImportControl() {
 
   return (
     <div className="mb-6 rounded-lg border border-line-strong bg-canvas p-3">
-      <p className="text-sm font-medium text-ink">Import instrument usage (per-account TPB)</p>
+      <p className="text-sm font-medium text-ink">Import instrument usage (per-account TPB, wash/lysis)</p>
       <p className="mt-1 max-w-3xl text-xs text-muted">
         Upload the eLP <em>SamplesPerRunTable</em> for one month. Repeat for each month: months already loaded are skipped, so files can overlap.
         Add the <em>SamplesPerRunAVGTable</em> only when the file has instruments the system has not seen, so it can name their laboratory.
@@ -103,7 +104,7 @@ export function InstrumentUsageImportControl() {
       {preview && (
         <div className="mt-3 rounded-lg border border-line bg-surface p-3">
           <p className="text-sm text-ink">
-            <strong>{preview.fileName}</strong> covers {describe(preview.parsed.months)}: {preview.parsed.instruments} instrument(s), {preview.parsed.rows.length} instrument × assay row(s).
+            <strong>{preview.fileName}</strong> covers {describe(preview.parsed.months)}: {preview.parsed.instruments} instrument(s), {preview.parsed.rows.length} instrument × assay row(s), {preview.parsed.runMonths.length} instrument-month(s) of run pattern.
           </p>
           {Object.keys(preview.parsed.unknownTests).length > 0 && (
             <p className="mt-1 text-xs text-warning">
@@ -128,6 +129,12 @@ export function InstrumentUsageImportControl() {
             {result.changed ? `, ${result.changed} differ from what is stored (${updateChanged ? `${result.updated} updated` : "left as they were"})` : ""}.
             Usage now covers {describe(result.coverage)}; each account&apos;s TPB uses the latest {result.windowMonths} months.
           </p>
+          {result.runMonths && (
+            <p className="mt-1 text-muted">
+              Run pattern (wash/lysis allowance): {result.runMonths.fresh} new instrument-month(s)
+              {result.runMonths.changed ? `, ${result.runMonths.changed} differ from what is stored (${updateChanged ? "updated" : "left as they were"})` : ""}.
+            </p>
+          )}
           {result.newInstruments.length > 0 && (
             <p className="mt-1 text-muted">New instruments: {result.newInstruments.map((i) => `${i.serial} ${i.systemClass}${i.labName ? ` (${i.labName})` : ""}${i.linked ? "" : " – not linked"}`).join("; ")}.</p>
           )}
